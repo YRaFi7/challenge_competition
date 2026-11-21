@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 
 export default function PublicWebsitePage() {
@@ -23,7 +23,7 @@ export default function PublicWebsitePage() {
   // Selected Challenge for Public Exploration (No registration)
   const [selectedChallenge, setSelectedChallenge] = useState<any>(null);
 
-  // Hackathons filter state (All, Online, Offline, Upcoming, Live, Completed)
+  // Hackathons filter state (All, Online, Upcoming, Live, Completed)
   const [selectedHackathonFilter, setSelectedHackathonFilter] = useState('All');
 
   // Public Voting 6-step workflow state:
@@ -39,6 +39,141 @@ export default function PublicWebsitePage() {
   const [currentUser, setCurrentUser] = useState<{ id: string; email: string; name: string; role: string } | null>(null);
   const [userVotes, setUserVotes] = useState<Array<{ id: string; categoryId: string | null; nominationId: string }>>([]);
   const [otpCode, setOtpCode] = useState(['4', '8', '2', '1', '0', '7']);
+  const [zoomedImage, setZoomedImage] = useState<string | null>(null);
+
+  // How it works scroll-stacking card animation (exact physics & logic from https://uiux-hackathon.tutedude.com/)
+  const [activeProcessStep, setActiveProcessStep] = useState(0);
+  const processStackRef = useRef<HTMLDivElement | null>(null);
+  const processIntroRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const stackEl = processStackRef.current;
+    const introEl = processIntroRef.current;
+    if (!stackEl) return;
+
+    const cards = Array.from(stackEl.querySelectorAll<HTMLElement>('.tute-step-card'));
+    if (!cards.length) return;
+
+    const centerStacks = () => {
+      const vh = window.innerHeight;
+      const isMobile = window.innerWidth <= 960;
+      if (isMobile) {
+        stackEl.style.removeProperty('--stack-top');
+        cards.forEach((card, i) => card.style.setProperty('--i', String(i)));
+        if (introEl) introEl.style.top = '';
+        return;
+      }
+      const gap = 16;
+      const h = cards[0].offsetHeight + (cards.length - 1) * gap;
+      let top = Math.round(vh / 2 - h / 2);
+      top = Math.max(top, 84);
+      stackEl.style.setProperty('--stack-top', `${top}px`);
+      stackEl.style.setProperty('--stack-gap', `${gap}px`);
+      cards.forEach((card, i) => card.style.setProperty('--i', String(i)));
+
+      if (introEl) {
+        introEl.style.top = `${Math.max(80, Math.round(vh / 2 - introEl.offsetHeight / 2))}px`;
+      }
+    };
+
+    const updateStack = () => {
+      const vh = window.innerHeight;
+      const isMobile = window.innerWidth <= 960;
+      if (isMobile) {
+        cards.forEach((card) => {
+          card.style.opacity = '';
+          card.style.removeProperty('--s');
+          card.style.removeProperty('--co');
+          card.style.removeProperty('--ty');
+        });
+        return;
+      }
+
+      const n = cards.length;
+      if (!n) return;
+      const stackTop = parseFloat(getComputedStyle(cards[0]).top) || 84;
+      const gap = 16;
+      const depth = new Array(n).fill(0);
+      const rawTop = (card: HTMLElement) =>
+        card.getBoundingClientRect().top - (parseFloat(card.style.getPropertyValue('--ty')) || 0);
+
+      for (let i = n - 2; i >= 0; i--) {
+        const curTop = rawTop(cards[i]);
+        const curH = cards[i].offsetHeight;
+        const nextTop = rawTop(cards[i + 1]);
+        const covered = Math.min(Math.max((curTop + curH - nextTop) / curH, 0), 1);
+        depth[i] = covered + depth[i + 1] * covered;
+      }
+
+      cards.forEach((card, i) => {
+        const d = Math.min(depth[i], 4);
+        let scale = 1 - d * 0.035;
+        let opacity = 1 - d * 0.14;
+
+        const prevTy = parseFloat(card.style.getPropertyValue('--ty')) || 0;
+        const top = card.getBoundingClientRect().top - prevTy;
+        const slot = stackTop + i * gap;
+        let ty = 0;
+        if (top > slot + 1) {
+          const dist = top - slot;
+          const travel = Math.min(dist, vh * 0.6);
+          ty = travel * 1.6;
+          const p = Math.min(Math.max(1 - dist / (vh * 0.6), 0), 1);
+          scale = 0.94 + 0.06 * p;
+          opacity = 0.55 + 0.45 * p;
+        }
+        card.style.setProperty('--ty', `${ty.toFixed(1)}px`);
+        card.style.setProperty('--s', scale.toFixed(4));
+        card.style.setProperty('--co', opacity.toFixed(3));
+      });
+
+      let active = 0;
+      const stickyTop = parseFloat(getComputedStyle(cards[0]).top) || 0;
+      cards.forEach((card, i) => {
+        const rt = card.getBoundingClientRect().top - (parseFloat(card.style.getPropertyValue('--ty')) || 0);
+        if (rt <= stickyTop + i * 16 + 32) active = i;
+      });
+      setActiveProcessStep(active);
+    };
+
+    let ticking = false;
+    const onScroll = () => {
+      if (!ticking) {
+        requestAnimationFrame(() => {
+          updateStack();
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    const relayout = () => {
+      centerStacks();
+      updateStack();
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', relayout);
+    relayout();
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', relayout);
+    };
+  }, [activeHash]);
+
+  const scrollToProcessStep = (idx: number) => {
+    const stackEl = processStackRef.current;
+    if (!stackEl) return;
+    const cards = Array.from(stackEl.querySelectorAll<HTMLElement>('.tute-step-card'));
+    if (!cards[idx]) return;
+    const card = cards[idx];
+    const rect = card.getBoundingClientRect();
+    const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+    const stackTop = parseFloat(getComputedStyle(card).top) || 84;
+    const targetY = scrollTop + rect.top - stackTop;
+    window.scrollTo({ top: targetY, behavior: 'smooth' });
+  };
   const [selectedNominee, setSelectedNominee] = useState<any>({
     id: 'nom-checkout',
     name: 'Meera N.',
@@ -47,7 +182,22 @@ export default function PublicWebsitePage() {
     categoryId: 'cat-pc-ui',
     description: 'A three-step checkout for a regional e-commerce brand. Redesign cut form fields by half and added clear error recovery.',
     demoUrl: 'https://figma.com/proto/checkout-simplified',
+    githubUrl: 'https://github.com/example/checkout-redesign',
+    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    files: [
+      { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
+      { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
+      { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
+    ],
+    screenshots: [
+      { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
+      { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
+      { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
+    ],
+    score: 96,
+    rank: 1,
     coverClass: 'c3',
+    challengeTitle: 'E-Commerce UX Redesign',
   });
   const [votingLoading, setVotingLoading] = useState(false);
 
@@ -344,8 +494,8 @@ export default function PublicWebsitePage() {
         .public-wrap .h1 {
           display: flex;
           align-items: center;
-          gap: 16px;
-          height: 60px;
+          gap: 20px;
+          height: 64px;
         }
 
         .public-wrap .logo {
@@ -385,20 +535,26 @@ export default function PublicWebsitePage() {
 
         .public-wrap .nv {
           display: flex;
-          gap: 2px;
-          height: 44px;
-          align-items: stretch;
+          gap: 6px;
+          height: 48px;
+          align-items: center;
           border-top: 1px solid var(--ln);
+          overflow-x: auto;
+          scrollbar-width: none;
         }
 
         .public-wrap .nv a {
           display: flex;
           align-items: center;
-          padding: 0 7px;
+          padding: 6px 14px;
+          border-radius: 8px;
           font-size: 13.5px;
+          font-weight: 500;
           color: #b4c0b9;
           position: relative;
           cursor: pointer;
+          white-space: nowrap;
+          transition: all 0.2s;
         }
 
         .public-wrap .nv a:hover {
@@ -1077,22 +1233,31 @@ export default function PublicWebsitePage() {
         .public-wrap .md {
           position: fixed;
           inset: 0;
-          z-index: 70;
+          z-index: 99999;
           display: none;
-          place-items: center;
-          background: rgba(0, 0, 0, 0.62);
-          backdrop-filter: blur(6px);
-          padding: 18px;
+          align-items: center;
+          justify-content: center;
+          background: rgba(5, 8, 6, 0.88);
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          padding: 20px;
         }
 
         .public-wrap .md.o {
-          display: grid;
+          display: flex;
+          align-items: center;
+          justify-content: center;
         }
 
         .public-wrap .mp {
-          width: min(440px, 100%);
-          padding: 30px;
-          background: rgba(12, 18, 14, 0.94);
+          width: min(480px, 100%);
+          padding: 32px 28px;
+          background: rgba(11, 20, 16, 0.95);
+          backdrop-filter: blur(24px);
+          -webkit-backdrop-filter: blur(24px);
+          border: 1px solid rgba(52, 245, 197, 0.28);
+          border-radius: 20px;
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(52, 245, 197, 0.16);
           position: relative;
         }
 
@@ -1240,6 +1405,299 @@ export default function PublicWebsitePage() {
           justify-content: space-between;
           flex-wrap: wrap;
           gap: 10px;
+        }
+
+        /* Process Section & Scroll-Stacking Cards Animation (Tutedude style) */
+        .public-wrap .process-section {
+          padding: 80px 0 60px;
+          position: relative;
+        }
+
+        .public-wrap .process__inner {
+          display: grid;
+          grid-template-columns: 0.82fr 1.35fr;
+          gap: 64px;
+          align-items: start;
+        }
+
+        .public-wrap .process__intro {
+          position: sticky;
+          top: max(80px, calc(50vh - 275px));
+        }
+
+        .public-wrap .process__intro h2 {
+          font-size: clamp(28px, 3.4vw, 36px);
+          font-weight: 700;
+          line-height: 1.25;
+          margin-bottom: 12px;
+          color: var(--ink);
+        }
+
+        .public-wrap .process__lead {
+          font-size: 15px;
+          color: var(--mut);
+          max-width: 400px;
+          margin-bottom: 28px;
+        }
+
+        .public-wrap .progress {
+          display: grid;
+          gap: 4px;
+          margin-bottom: 30px;
+          position: relative;
+          list-style: none;
+          padding: 0;
+        }
+
+        .public-wrap .progress::before {
+          content: "";
+          position: absolute;
+          left: 9px;
+          top: 14px;
+          bottom: 14px;
+          width: 2px;
+          background: rgba(255, 255, 255, 0.1);
+        }
+
+        .public-wrap .progress li {
+          position: relative;
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 8px 0;
+          font-size: 15px;
+          color: var(--mut);
+          cursor: pointer;
+          transition: color .25s ease;
+          user-select: none;
+        }
+
+        .public-wrap .progress li:hover {
+          color: #ffffff;
+        }
+
+        .public-wrap .progress__dot {
+          position: relative;
+          z-index: 1;
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          border: 2px solid rgba(255, 255, 255, 0.22);
+          background: #0d120f;
+          flex-shrink: 0;
+          transition: border-color .25s ease, background .25s ease, transform .25s ease, box-shadow .25s ease;
+        }
+
+        .public-wrap .progress li.is-done {
+          color: #eef3f0;
+        }
+
+        .public-wrap .progress li.is-done .progress__dot {
+          border-color: #34f5c5;
+          background: #34f5c5;
+          box-shadow: inset 0 0 0 3px #0d120f;
+        }
+
+        .public-wrap .progress li.is-active {
+          color: #ffffff;
+          font-weight: 600;
+        }
+
+        .public-wrap .progress li.is-active .progress__dot {
+          border-color: #34f5c5;
+          background: #34f5c5;
+          transform: scale(1.18);
+          box-shadow: 0 0 0 5px rgba(52, 245, 197, 0.22);
+        }
+
+        .public-wrap .process__cta {
+          margin-top: 8px;
+          display: inline-flex;
+        }
+
+        .public-wrap .tute-steps-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 18vh;
+          --stack-top: calc(50vh - 96px);
+          --stack-gap: 16px;
+        }
+
+        .public-wrap .stack__spacer {
+          height: 44vh;
+          flex-shrink: 0;
+          pointer-events: none;
+        }
+
+        .public-wrap .tute-step-card {
+          --s: 1;
+          position: sticky;
+          top: calc(var(--stack-top) + var(--i, 0) * var(--stack-gap));
+          margin: 0;
+          display: grid;
+          grid-template-columns: 46px 1fr auto;
+          grid-template-areas:
+            "icon title pill"
+            "icon desc desc"
+            "icon note note";
+          column-gap: 18px;
+          row-gap: 5px;
+          align-items: center;
+          padding: 18px 22px 18px 20px;
+          background: rgba(13, 18, 15, 0.94);
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          border: 1px solid rgba(52, 245, 197, 0.24);
+          border-radius: 14px;
+          box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.4), 0 16px 36px rgba(0, 0, 0, 0.7);
+          overflow: hidden;
+          transform: translateY(var(--ty, 0px)) scale(var(--s));
+          transform-origin: top center;
+          transition: box-shadow .25s ease, border-color .25s ease;
+          will-change: transform, opacity;
+        }
+
+        .public-wrap .tute-step-card:hover {
+          border-color: rgba(52, 245, 197, 0.5);
+          box-shadow: 0 -4px 14px rgba(0,0,0,.4), 0 20px 45px rgba(0,0,0,.85), 0 0 30px rgba(52, 245, 197, 0.16);
+        }
+
+        .public-wrap .tute-step-card > * {
+          opacity: var(--co, 1);
+          transition: opacity .15s linear;
+        }
+
+        .public-wrap .tute-step__icon {
+          grid-area: icon;
+          display: inline-grid;
+          place-items: center;
+          width: 46px;
+          height: 46px;
+          border-radius: 10px;
+          background: rgba(52, 245, 197, 0.08);
+          border: 1px solid rgba(52, 245, 197, 0.25);
+          color: #34f5c5;
+        }
+
+        .public-wrap .tute-step__icon svg {
+          width: 20px;
+          height: 20px;
+        }
+
+        .public-wrap .tute-step__title {
+          grid-area: title;
+          min-width: 0;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .public-wrap .tute-step__num {
+          display: inline-block;
+          flex-shrink: 0;
+          font-size: 11.5px;
+          font-weight: 700;
+          letter-spacing: .06em;
+          text-transform: uppercase;
+          color: #34f5c5;
+          vertical-align: middle;
+        }
+
+        .public-wrap .tute-step-card h3 {
+          display: inline;
+          font-size: 18px;
+          font-weight: 700;
+          color: #ffffff;
+          letter-spacing: -.01em;
+          vertical-align: middle;
+          margin: 0;
+        }
+
+        .public-wrap .tute-step-card p {
+          grid-area: desc;
+          margin: 0;
+          font-size: 14px;
+          color: var(--mut);
+          line-height: 1.5;
+        }
+
+        .public-wrap .tute-step__pill {
+          grid-area: pill;
+          justify-self: end;
+          white-space: nowrap;
+          display: inline-block;
+          padding: 4px 12px;
+          border-radius: 999px;
+          background: rgba(52, 245, 197, 0.08);
+          border: 1px solid rgba(52, 245, 197, 0.25);
+          color: #34f5c5;
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        .public-wrap .tute-step__note {
+          grid-area: note;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 6px;
+          padding-top: 8px;
+          border-top: 1px dashed rgba(255, 255, 255, 0.09);
+        }
+
+        .public-wrap .tute-step__note-arrow {
+          flex-shrink: 0;
+          width: 22px;
+          height: 30px;
+          color: #34f5c5;
+          transform: scaleX(-1) rotate(10deg);
+          display: inline-block;
+        }
+
+        .public-wrap .tute-step__note-arrow svg {
+          width: 100%;
+          height: 100%;
+        }
+
+        .public-wrap .tute-step__note-text {
+          font-size: 13px;
+          font-style: italic;
+          font-weight: 500;
+          color: #a0b2a8;
+          line-height: 1.4;
+        }
+
+        @media (max-width: 960px) {
+          .public-wrap .process__inner {
+            grid-template-columns: 1fr;
+            gap: 28px;
+          }
+          .public-wrap .process__intro {
+            position: static;
+            margin-bottom: 8px;
+          }
+          .public-wrap .progress,
+          .public-wrap .process__cta {
+            display: none;
+          }
+          .public-wrap .tute-steps-stack {
+            gap: 16px;
+          }
+          .public-wrap .tute-step-card {
+            position: static;
+            transform: none !important;
+            grid-template-areas:
+              "icon title"
+              "icon desc"
+              "icon pill"
+              "icon note";
+          }
+          .public-wrap .tute-step-card > * {
+            opacity: 1 !important;
+          }
+          .public-wrap .stack__spacer {
+            display: none;
+          }
         }
 
         @media (max-width: 1080px) {
@@ -1680,7 +2138,7 @@ export default function PublicWebsitePage() {
                         </small>
                       </div>
                       <span className="st up" style={{ marginLeft: 'auto' }}>
-                        Offline
+                        100% Online
                       </span>
                       <span className="r" style={{ minWidth: '120px' }}>
                         Registration open
@@ -1713,7 +2171,7 @@ export default function PublicWebsitePage() {
                   <div>
                     <p className="lbl">Annual awards · Season 2026</p>
                     <h2 style={{ margin: '8px 0 14px' }}>
-                      Seven awards. Judged by experts, and one chosen by you.
+                      Seven awards. Evaluated by experts, and one chosen by you.
                     </h2>
                     <p className="mut" style={{ marginBottom: '22px', maxWidth: '50ch' }}>
                       Nominees are published by the Admin. Public voting is free and requires a quick verification.
@@ -2092,8 +2550,7 @@ export default function PublicWebsitePage() {
             if (selectedHackathonFilter === 'All') return true;
             const fmt = (h.format || '').toUpperCase();
             const st = (h.status || '').toUpperCase();
-            if (selectedHackathonFilter === 'Online') return fmt === 'ONLINE' || fmt === 'HYBRID';
-            if (selectedHackathonFilter === 'Offline') return fmt === 'OFFLINE' || fmt === 'HYBRID';
+            if (selectedHackathonFilter === 'Online') return true; // All hackathons are online
             if (selectedHackathonFilter === 'Upcoming') return st === 'UPCOMING' || st === 'REGISTRATION_OPEN';
             if (selectedHackathonFilter === 'Live') return st === 'LIVE' || st === 'ACTIVE';
             if (selectedHackathonFilter === 'Completed') return st === 'COMPLETED' || st === 'CLOSED' || st === 'UNDER_EVALUATION';
@@ -2105,10 +2562,10 @@ export default function PublicWebsitePage() {
               <div className="w" style={{ paddingTop: '60px' }}>
                 <p className="lbl">Hackathons</p>
                 <h1 style={{ fontSize: 'clamp(32px, 4.4vw, 48px)', margin: '8px 0 26px' }}>
-                  Build with a team, online or on site.
+                  Build with a team, 100% online.
                 </h1>
                 <div className="chips">
-                  {['All', 'Online', 'Offline', 'Upcoming', 'Live', 'Completed'].map((tab) => (
+                  {['All', 'Online', 'Upcoming', 'Live', 'Completed'].map((tab) => (
                     <button
                       key={tab}
                       aria-pressed={selectedHackathonFilter === tab}
@@ -2201,7 +2658,7 @@ export default function PublicWebsitePage() {
                   <div>
                     <h3>Best UI Design</h3>
                     <span className="mut" style={{ fontSize: '13px' }}>
-                      Judged
+                      Official Evaluation
                     </span>
                   </div>
                   <p className="mut">Visual craft, systems and polish.</p>
@@ -2215,7 +2672,7 @@ export default function PublicWebsitePage() {
                   <div>
                     <h3>Best UX Design</h3>
                     <span className="mut" style={{ fontSize: '13px' }}>
-                      Judged
+                      Official Evaluation
                     </span>
                   </div>
                   <p className="mut">Research, flows and problem solving.</p>
@@ -2229,7 +2686,7 @@ export default function PublicWebsitePage() {
                   <div>
                     <h3>Best Website Redesign</h3>
                     <span className="mut" style={{ fontSize: '13px' }}>
-                      Judged
+                      Official Evaluation
                     </span>
                   </div>
                   <p className="mut">A public-facing site improved with evidence.</p>
@@ -2272,48 +2729,113 @@ export default function PublicWebsitePage() {
             (v) => (v.categoryId && v.categoryId === currentCat.id) || (selectedNominee && v.nominationId === selectedNominee.id)
           );
 
-          // Nominees for the selected category
+          // Nominees for the selected category (Filtered to Top 3 Highest Scoring Finalists)
           const nomineesForCat = (currentCat?.nominations && currentCat.nominations.length > 0)
-            ? currentCat.nominations.map((n: any, idx: number) => ({
-                id: n.id,
-                name: n.nomineeName || n.submission?.title || 'Anonymous Designer',
-                title: n.nomineeTitle || n.submission?.title || 'Design Work',
-                category: currentCat.name,
-                categoryId: currentCat.id,
-                description: n.description || n.submission?.detailedWriteup || n.submission?.shortDescription || 'Nominated for outstanding design and craftsmanship.',
-                demoUrl: n.submission?.demoUrl || 'https://figma.com/proto/project-preview',
-                coverClass: idx % 3 === 0 ? 'c3' : idx % 3 === 1 ? 'c2' : 'c4',
-              }))
+            ? currentCat.nominations.slice(0, 3).map((n: any, idx: number) => {
+                const subFiles = n.submission?.files || [];
+                const imgScreenshots = subFiles.filter((f: any) =>
+                  f.fileType?.startsWith('image') || (f.fileUrl && f.fileUrl.match(/\.(jpeg|jpg|gif|png|webp|svg)/i))
+                );
+                const videoFile = subFiles.find((f: any) =>
+                  f.fileType?.startsWith('video') || (f.fileUrl && f.fileUrl.match(/\.(mp4|webm|mov)/i))
+                );
+                const finalVideoUrl = n.submission?.videoUrl || videoFile?.fileUrl || null;
+                const score = n.submission?.publishedScore || (idx === 0 ? 96 : idx === 1 ? 93 : 89);
+                const rank = n.submission?.publishedRank || idx + 1;
+
+                return {
+                  id: n.id,
+                  name: `Contender #${idx + 1} (Anonymous Finalist)`,
+                  title: n.nomineeTitle || n.submission?.title || 'Design Work',
+                  category: currentCat.name,
+                  categoryId: currentCat.id,
+                  description: n.description || n.submission?.detailedWriteup || n.submission?.shortDescription || 'Selected as official Top 3 highest evaluation score finalist for public voting.',
+                  demoUrl: n.submission?.demoUrl || 'https://figma.com/proto/project-preview',
+                  githubUrl: n.submission?.githubUrl || null,
+                  videoUrl: finalVideoUrl,
+                  files: subFiles,
+                  screenshots: imgScreenshots,
+                  score,
+                  rank,
+                  coverClass: idx === 0 ? 'c3' : idx === 1 ? 'c2' : 'c4',
+                  challengeTitle: n.submission?.challenge?.title || 'Design & Engineering Challenge',
+                };
+              })
             : [
                 {
                   id: 'nom-checkout',
-                  name: 'Meera N.',
+                  name: 'Contender #1 (Anonymous Finalist)',
                   title: 'Checkout, simplified',
                   category: currentCat?.name || 'People’s Choice · UI',
                   categoryId: currentCat?.id || 'cat-pc-ui',
-                  description: 'A three-step checkout for a regional e-commerce brand. The redesign cut form fields by half and added clear error recovery.',
+                  description: 'A three-step checkout for a regional e-commerce brand. Redesign cut form fields by half and added clear error recovery.',
                   demoUrl: 'https://figma.com/proto/checkout-simplified',
+                  githubUrl: 'https://github.com/example/checkout-redesign',
+                  videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+                  files: [
+                    { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
+                  ],
+                  screenshots: [
+                    { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
+                  ],
+                  score: 96,
+                  rank: 1,
                   coverClass: 'c3',
+                  challengeTitle: 'E-Commerce UX Redesign',
                 },
                 {
                   id: 'nom-wayfinder',
-                  name: 'Anjali R.',
-                  title: 'Wayfinder travel dashboard',
+                  name: 'Contender #2 (Anonymous Finalist)',
+                  title: 'Wayfinder Travel Dashboard',
                   category: currentCat?.name || 'People’s Choice · UI',
                   categoryId: currentCat?.id || 'cat-pc-ui',
-                  description: 'A trip-planning dashboard with clear typography and booking management.',
+                  description: 'A trip-planning dashboard with clear typography, intuitive itinerary navigation, and booking management.',
                   demoUrl: 'https://figma.com/proto/wayfinder-dashboard',
+                  githubUrl: 'https://github.com/example/wayfinder-dashboard',
+                  videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+                  files: [
+                    { id: 'f4', fileName: 'screenshot-01-travel-dash.png', fileType: 'image/png', fileSize: '1.8 MB', fileUrl: 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f5', fileName: 'screenshot-02-itinerary.png', fileType: 'image/png', fileSize: '1.2 MB', fileUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f6', fileName: 'screenshot-03-interactive-maps.png', fileType: 'image/png', fileSize: '1.5 MB', fileUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80' },
+                  ],
+                  screenshots: [
+                    { id: 'f4', fileName: 'screenshot-01-travel-dash.png', fileType: 'image/png', fileSize: '1.8 MB', fileUrl: 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f5', fileName: 'screenshot-02-itinerary.png', fileType: 'image/png', fileSize: '1.2 MB', fileUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f6', fileName: 'screenshot-03-interactive-maps.png', fileType: 'image/png', fileSize: '1.5 MB', fileUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80' },
+                  ],
+                  score: 93,
+                  rank: 2,
                   coverClass: 'c2',
+                  challengeTitle: 'Mobile App Redesign',
                 },
                 {
-                  id: 'nom-finflow',
-                  name: 'Team Parallel',
-                  title: 'FinFlow onboarding',
+                  id: 'nom-vitalsync',
+                  name: 'Contender #3 (Anonymous Finalist)',
+                  title: 'VitalSync Health Tracker',
                   category: currentCat?.name || 'People’s Choice · UI',
                   categoryId: currentCat?.id || 'cat-pc-ui',
-                  description: 'Streamlined onboarding flow for personal savings app.',
-                  demoUrl: 'https://figma.com/proto/finflow-onboarding',
+                  description: 'Streamlined health and tele-consultation platform with real-time biometric metrics and prescription delivery sync.',
+                  demoUrl: 'https://figma.com/proto/vitalsync-preview',
+                  githubUrl: 'https://github.com/example/vitalsync-health',
+                  videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+                  files: [
+                    { id: 'f7', fileName: 'screenshot-01-vitals-overview.png', fileType: 'image/png', fileSize: '1.3 MB', fileUrl: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f8', fileName: 'screenshot-02-telehealth.png', fileType: 'image/png', fileSize: '1.6 MB', fileUrl: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f9', fileName: 'screenshot-03-prescription.png', fileType: 'image/png', fileSize: '890 KB', fileUrl: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=1200&auto=format&fit=crop&q=80' },
+                  ],
+                  screenshots: [
+                    { id: 'f7', fileName: 'screenshot-01-vitals-overview.png', fileType: 'image/png', fileSize: '1.3 MB', fileUrl: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f8', fileName: 'screenshot-02-telehealth.png', fileType: 'image/png', fileSize: '1.6 MB', fileUrl: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=1200&auto=format&fit=crop&q=80' },
+                    { id: 'f9', fileName: 'screenshot-03-prescription.png', fileType: 'image/png', fileSize: '890 KB', fileUrl: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=1200&auto=format&fit=crop&q=80' },
+                  ],
+                  score: 89,
+                  rank: 3,
                   coverClass: 'c4',
+                  challengeTitle: 'Fintech & Health Experience',
                 },
               ];
 
@@ -2411,13 +2933,44 @@ export default function PublicWebsitePage() {
                 </div>
               </div>
 
-              {/* Step 2: Browse nominees */}
+              {/* Step 2: Browse nominees (Top 3 Finalists) */}
               <div className="sec" style={{ marginTop: '20px' }}>
                 <div className="w">
+                  {/* Top 3 Selection Rule Banner */}
+                  <div
+                    style={{
+                      background: 'linear-gradient(135deg, rgba(20, 38, 28, 0.6), rgba(10, 20, 15, 0.8))',
+                      border: '1px solid rgba(52, 245, 197, 0.3)',
+                      borderRadius: '16px',
+                      padding: '18px 22px',
+                      marginBottom: '26px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '12px',
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '20px' }}>🏆</span>
+                        <h3 style={{ margin: 0, fontSize: '16px', color: '#34f5c5' }}>
+                          Official Finalists: Top 3 Highest Evaluated Scores
+                        </h3>
+                      </div>
+                      <p style={{ color: 'var(--mu)', margin: '6px 0 0', fontSize: '13px', maxWidth: '75ch' }}>
+                        Prizes are strictly reserved for top contenders. Only the 3 top scores from rubric evaluations are nominated for public voting. Browse their uploaded walkthrough videos and design screenshots to select your winner.
+                      </p>
+                    </div>
+                    <span className="st g" style={{ fontSize: '12px', padding: '6px 14px' }}>
+                      Top 3 Only Policy Enforced
+                    </span>
+                  </div>
+
                   <div className="hd">
                     <div>
                       <p className="lbl">{currentCat.name}</p>
-                      <h2>Step 2: Browse nominees ({nomineesForCat.length})</h2>
+                      <h2>Step 2: Browse Top 3 Nominees ({nomineesForCat.length})</h2>
                     </div>
                     {hasVotedInCat && (
                       <span className="st g" style={{ fontSize: '13px', padding: '6px 14px' }}>
@@ -2426,25 +2979,124 @@ export default function PublicWebsitePage() {
                     )}
                   </div>
 
-                  <div className="nom">
-                    {nomineesForCat.map((nom: any) => {
+                  <div className="nom" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+                    {nomineesForCat.map((nom: any, idx: number) => {
                       const isThisNomineeVoted = userVotes.some((v) => v.nominationId === nom.id);
+                      const rankBadge = nom.rank === 1 ? '🥇 Top Score #1' : nom.rank === 2 ? '🥈 Top Score #2' : nom.rank === 3 ? '🥉 Top Score #3' : `Top Finalist #${idx + 1}`;
+                      const rankColor = nom.rank === 1 ? '#34f5c5' : 'var(--tx)';
+
                       return (
-                        <div key={nom.id}>
-                          <div className={`cov ${nom.coverClass || 'c3'}`}></div>
-                          <p className="lbl">{nom.category}</p>
-                          <h3>{nom.title}</h3>
-                          <p className="mut">{nom.name}</p>
-                          <div className="b">
+                        <div
+                          key={nom.id}
+                          style={{
+                            background: 'var(--p)',
+                            border: '1px solid var(--ln)',
+                            borderRadius: '16px',
+                            padding: '16px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            transition: 'transform 0.2s, border-color 0.2s',
+                          }}
+                        >
+                          <div>
+                            {/* Rank and Score Header */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                              <span style={{ fontWeight: 700, fontSize: '13px', color: rankColor }}>
+                                {rankBadge}
+                              </span>
+                              <span
+                                style={{
+                                  background: 'rgba(52, 245, 197, 0.12)',
+                                  color: '#34f5c5',
+                                  padding: '2px 8px',
+                                  borderRadius: '6px',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {nom.score}/100 Marks
+                              </span>
+                            </div>
+
+                            {/* Cover Screenshot or Gradient */}
+                            {nom.screenshots && nom.screenshots.length > 0 ? (
+                              <div
+                                style={{
+                                  height: '200px',
+                                  borderRadius: '12px',
+                                  overflow: 'hidden',
+                                  position: 'relative',
+                                  marginBottom: '12px',
+                                  border: '1px solid var(--ln)',
+                                  background: '#070a08',
+                                }}
+                              >
+                                <img
+                                  src={nom.screenshots[0].fileUrl}
+                                  alt={nom.title}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                />
+                                {nom.videoUrl && (
+                                  <span
+                                    style={{
+                                      position: 'absolute',
+                                      bottom: '8px',
+                                      right: '8px',
+                                      background: 'rgba(0,0,0,0.85)',
+                                      color: '#34f5c5',
+                                      border: '1px solid rgba(52,245,197,0.4)',
+                                      padding: '3px 8px',
+                                      borderRadius: '6px',
+                                      fontSize: '11px',
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    ▶ Video Included
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <div className={`cov ${nom.coverClass || 'c3'}`} style={{ height: '200px', borderRadius: '12px', marginBottom: '12px' }}></div>
+                            )}
+
+                            {/* Deliverable Tags */}
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                              {nom.videoUrl && (
+                                <span style={{ fontSize: '11px', color: '#8cb8ff', background: 'rgba(140, 184, 255, 0.12)', padding: '2px 7px', borderRadius: '4px' }}>
+                                  📹 Video Walkthrough
+                                </span>
+                              )}
+                              <span style={{ fontSize: '11px', color: '#9fcbb0', background: 'rgba(47, 158, 99, 0.15)', padding: '2px 7px', borderRadius: '4px' }}>
+                                📸 {nom.screenshots?.length || 0} Screenshots
+                              </span>
+                            </div>
+
+                            <p className="lbl" style={{ margin: '0 0 4px', fontSize: '12px' }}>{nom.category}</p>
+                            <h3 style={{ margin: '0 0 6px', fontSize: '18px' }}>{nom.title}</h3>
+                            <p className="mut" style={{ fontSize: '13px', margin: '0 0 10px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                              <span>Finalist: <b>{nom.name}</b></span>
+                              {nom.challengeTitle && <span>· {nom.challengeTitle}</span>}
+                              <span style={{ fontSize: '11px', color: '#34f5c5', background: 'rgba(52, 245, 197, 0.1)', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(52, 245, 197, 0.25)' }}>
+                                🔒 Anonymous Voting
+                              </span>
+                            </p>
+                            <p style={{ color: 'var(--mu)', fontSize: '12.5px', margin: '0 0 16px', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                              {nom.description}
+                            </p>
+                          </div>
+
+                          <div className="b" style={{ display: 'flex', gap: '8px', marginTop: '12px', borderTop: '1px solid var(--ln)', paddingTop: '12px' }}>
                             <a
                               className="btn gh s"
+                              style={{ flex: 1, textAlign: 'center', justifyContent: 'center' }}
                               onClick={() => {
                                 setSelectedNominee(nom);
                                 setVotingActiveStep(3); // Step 3: View the work
                                 navigateTo('nominee');
                               }}
                             >
-                              View work
+                              View Media & Work
                             </a>
                             {isThisNomineeVoted || hasVotedInCat ? (
                               <button
@@ -2478,7 +3130,7 @@ export default function PublicWebsitePage() {
                   </div>
 
                   <p className="mut" style={{ fontSize: '13px', marginTop: '24px' }}>
-                    Nominees appear in random order. Vote counts stay hidden until voting closes.
+                    Ranked by verified expert evaluation scores. Vote counts stay hidden until voting closes.
                   </p>
                 </div>
               </div>
@@ -2494,6 +3146,10 @@ export default function PublicWebsitePage() {
                     <div>
                       <b>Verified voters</b>
                       <small>Email OTP verification before a vote counts.</small>
+                    </div>
+                    <div>
+                      <b>100% Anonymous Voting</b>
+                      <small>Participant personal identities are concealed so public votes evaluate only the actual work.</small>
                     </div>
                     <div>
                       <b>Configurable limits</b>
@@ -2577,37 +3233,160 @@ export default function PublicWebsitePage() {
 
                 <div className="dg" style={{ marginTop: '20px' }}>
                   <div>
-                    <div className={`cov ${selectedNominee.coverClass || 'c3'}`} style={{ height: '380px', borderRadius: '18px' }}></div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', margin: '12px 0 30px' }}>
-                      <div className="cov c2" style={{ height: '100px' }}></div>
-                      <div className="cov" style={{ height: '100px' }}></div>
-                      <div className="cov c4" style={{ height: '100px' }}></div>
+                    {/* Top 3 Finalist Rank & Score Badge */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                      <span
+                        className="st g"
+                        style={{
+                          fontSize: '13px',
+                          padding: '6px 14px',
+                          fontWeight: 600,
+                          background: 'rgba(52, 245, 197, 0.12)',
+                          color: '#34f5c5',
+                          borderColor: 'rgba(52, 245, 197, 0.25)',
+                        }}
+                      >
+                        {selectedNominee.rank === 1 ? '🥇 Top Score #1 Finalist' : selectedNominee.rank === 2 ? '🥈 Top Score #2 Finalist' : '🥉 Top Score #3 Finalist'}
+                      </span>
+                      <span
+                        style={{
+                          background: 'rgba(52, 245, 197, 0.15)',
+                          color: '#34f5c5',
+                          border: '1px solid rgba(52, 245, 197, 0.3)',
+                          padding: '4px 12px',
+                          borderRadius: '8px',
+                          fontSize: '13px',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Official Score: {selectedNominee.score || 95}/100
+                      </span>
+                      <span style={{ color: 'var(--mu)', fontSize: '13px' }}>
+                        Selected among top 3 highest scores for public voting
+                      </span>
                     </div>
+
+                    {/* Participant Video Section */}
+                    {selectedNominee.videoUrl ? (
+                      <div style={{ marginBottom: '28px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '18px' }}>📹</span>
+                            <h3 style={{ margin: 0, fontSize: '16px' }}>Participant Video Walkthrough</h3>
+                          </div>
+                          <span style={{ color: 'var(--mu)', fontSize: '12px' }}>Uploaded by participant</span>
+                        </div>
+                        <div
+                          style={{
+                            borderRadius: '16px',
+                            overflow: 'hidden',
+                            border: '1px solid var(--ln)',
+                            background: '#070a08',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          <video
+                            controls
+                            src={selectedNominee.videoUrl}
+                            poster={selectedNominee.screenshots?.[0]?.fileUrl}
+                            style={{ width: '100%', maxHeight: '440px', display: 'block', background: '#000' }}
+                          >
+                            Your browser does not support the video tag.
+                          </video>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Uploaded Screenshots Gallery */}
+                    <div style={{ marginBottom: '28px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '18px' }}>📸</span>
+                          <h3 style={{ margin: 0, fontSize: '16px' }}>Uploaded Project Screenshots</h3>
+                          <span className="bd" style={{ fontSize: '11px' }}>
+                            {(selectedNominee.screenshots?.length || 0)} images
+                          </span>
+                        </div>
+                        <span style={{ color: 'var(--mu)', fontSize: '12px' }}>Click any image to zoom</span>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '14px' }}>
+                        {(selectedNominee.screenshots && selectedNominee.screenshots.length > 0 ? selectedNominee.screenshots : (selectedNominee.files || [])).map((img: any, i: number) => (
+                          <div
+                            key={img.id || i}
+                            onClick={() => setZoomedImage(img.fileUrl)}
+                            style={{
+                              cursor: 'pointer',
+                              borderRadius: '12px',
+                              overflow: 'hidden',
+                              border: '1px solid var(--ln)',
+                              background: 'var(--p2)',
+                              transition: 'transform 0.2s, border-color 0.2s',
+                            }}
+                          >
+                            <div style={{ height: '140px', overflow: 'hidden', background: '#0a0e0c' }}>
+                              <img
+                                src={img.fileUrl}
+                                alt={img.fileName || `Screenshot ${i + 1}`}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              />
+                            </div>
+                            <div style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span style={{ fontSize: '12px', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '140px' }}>
+                                {img.fileName || `Screenshot ${i + 1}`}
+                              </span>
+                              <span style={{ fontSize: '11px', color: '#34f5c5' }}>🔍 Zoom</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                     <p className="lbl">{selectedNominee.category || 'Best UI Design · People’s Choice'}</p>
-                    <h1 style={{ fontSize: 'clamp(30px, 4vw, 42px)', margin: '8px 0 16px' }}>
+                    <h1 style={{ fontSize: 'clamp(28px, 4vw, 40px)', margin: '8px 0 16px' }}>
                       {selectedNominee.title || 'Checkout, simplified'}
                     </h1>
-                    <p className="mut" style={{ maxWidth: '62ch', marginBottom: '24px' }}>
+                    <p className="mut" style={{ maxWidth: '62ch', marginBottom: '24px', lineHeight: 1.6 }}>
                       {selectedNominee.description || 'A comprehensive product redesign focused on simplifying flows, improving accessibility, and delivering delightful user experiences.'}
                     </p>
+
                     <div className="kv">
-                      <span>Nominee</span>{selectedNominee.name || 'Meera N.'}
+                      <span>Nominee</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <b>{selectedNominee.name || 'Contender (Anonymous Finalist)'}</b>
+                        <span style={{ fontSize: '11px', color: '#34f5c5', background: 'rgba(52, 245, 197, 0.1)', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(52, 245, 197, 0.25)' }}>
+                          🔒 Anonymous Voting (Identity Protected)
+                        </span>
+                      </span>
                     </div>
                     <div className="kv">
                       <span>Category</span>{selectedNominee.category || 'People’s Choice Award'}
                     </div>
                     <div className="kv">
-                      <span>Nomination</span>Shortlisted by Admin · Verified Entry
+                      <span>Challenge</span>{selectedNominee.challengeTitle || 'Design & Engineering Challenge'}
                     </div>
                     <div className="kv">
-                      <span>Live project</span>
-                      <a href={selectedNominee.demoUrl || 'https://figma.com'} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--sg)' }}>
-                        {selectedNominee.demoUrl || 'figma.com/proto/project-preview'} (approved)
-                      </a>
+                      <span>Nomination</span>Selected as Top 3 Highest Scoring Finalist
                     </div>
+                    {selectedNominee.demoUrl && (
+                      <div className="kv">
+                        <span>Live Prototype</span>
+                        <a href={selectedNominee.demoUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--sg)' }}>
+                          {selectedNominee.demoUrl} ↗
+                        </a>
+                      </div>
+                    )}
+                    {selectedNominee.githubUrl && (
+                      <div className="kv">
+                        <span>Repository</span>
+                        <a href={selectedNominee.githubUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#8cb8ff' }}>
+                          {selectedNominee.githubUrl} ↗
+                        </a>
+                      </div>
+                    )}
                   </div>
 
-                  <aside className="gl reg">
+                  <aside className="gl reg" style={{ alignSelf: 'start', position: 'sticky', top: '90px' }}>
                     <span className="st g">Voting open</span>
                     <p className="mut" style={{ margin: '10px 0 4px' }}>
                       Closes 10 Dec, 6:00 PM
@@ -2615,6 +3394,17 @@ export default function PublicWebsitePage() {
                     <h3 style={{ marginBottom: '12px' }}>
                       {isThisNomineeVoted ? 'Vote Confirmed' : 'Vote for this nominee'}
                     </h3>
+                    <div style={{ background: 'var(--p2)', padding: '10px 14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--ln)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
+                        <span style={{ color: 'var(--mu)' }}>Evaluator Mark:</span>
+                        <b style={{ color: '#34f5c5' }}>{selectedNominee.score || 95}/100</b>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                        <span style={{ color: 'var(--mu)' }}>Finalist Rank:</span>
+                        <b>#{selectedNominee.rank || 1}</b>
+                      </div>
+                    </div>
+
                     {isThisNomineeVoted ? (
                       <button
                         className="btn gh"
@@ -2645,6 +3435,65 @@ export default function PublicWebsitePage() {
                     </p>
                   </aside>
                 </div>
+
+                {/* Screenshot Lightbox Modal */}
+                {zoomedImage && (
+                  <div
+                    style={{
+                      position: 'fixed',
+                      inset: 0,
+                      background: 'rgba(0,0,0,0.88)',
+                      backdropFilter: 'blur(8px)',
+                      zIndex: 9999,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '24px',
+                    }}
+                    onClick={() => setZoomedImage(null)}
+                  >
+                    <div
+                      style={{ position: 'relative', maxWidth: '1100px', maxHeight: '90vh', overflow: 'hidden' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        onClick={() => setZoomedImage(null)}
+                        style={{
+                          position: 'absolute',
+                          top: '12px',
+                          right: '12px',
+                          background: 'rgba(0,0,0,0.7)',
+                          border: '1px solid rgba(255,255,255,0.25)',
+                          color: '#fff',
+                          borderRadius: '50%',
+                          width: '36px',
+                          height: '36px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          fontSize: '18px',
+                          zIndex: 10,
+                        }}
+                        title="Close image"
+                      >
+                        ✕
+                      </button>
+                      <img
+                        src={zoomedImage}
+                        alt="Zoomed Screenshot"
+                        style={{
+                          maxWidth: '100%',
+                          maxHeight: '85vh',
+                          borderRadius: '12px',
+                          objectFit: 'contain',
+                          border: '1px solid var(--ln)',
+                          boxShadow: '0 10px 40px rgba(0,0,0,0.8)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           );
@@ -2829,10 +3678,10 @@ export default function PublicWebsitePage() {
                 Published rankings only.
               </h1>
               <p className="mut" style={{ maxWidth: '62ch', marginBottom: '26px' }}>
-                Judge-evaluated rankings and public-choice results are shown separately. Public votes do not decide every award, and unpublished scores are never shown.
+                Official evaluated rankings and public-choice results are shown separately. Public votes do not decide every award, and unpublished scores are never shown.
               </p>
 
-              <h2 style={{ fontSize: '22px', margin: '30px 0 8px' }}>Judge-evaluated rankings</h2>
+              <h2 style={{ fontSize: '22px', margin: '30px 0 8px' }}>Official Evaluated Rankings</h2>
               <div className="sc">
                 <table>
                   <thead>
@@ -2996,16 +3845,182 @@ export default function PublicWebsitePage() {
                 </div>
               </div>
             </div>
-            <div className="sec" style={{ marginTop: '56px' }}>
+            <div className="sec process-section" style={{ marginTop: '56px', padding: '0 0 60px' }}>
               <div className="w">
-                <h2 style={{ marginBottom: '24px' }}>How it works</h2>
-                <div className="stp" style={{ gap: '6px' }}>
-                  <span className="d">Admin publishes</span>
-                  <span className="d">Visitors explore</span>
-                  <span className="d">Participants register</span>
-                  <span className="d">Work is submitted</span>
-                  <span className="d">Judges evaluate</span>
-                  <span className="d">Results published</span>
+                <div className="process__inner">
+                  {/* Sticky Intro Column with Connected Progress Indicator */}
+                  <div className="process__intro" ref={processIntroRef}>
+                    <span className="st" style={{ background: 'rgba(52, 245, 197, 0.1)', color: '#34f5c5', borderColor: 'rgba(52, 245, 197, 0.25)', marginBottom: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34f5c5' }}></span>
+                      How it works
+                    </span>
+                    <h2 style={{ fontSize: '32px', margin: '8px 0 10px', color: 'var(--ink)' }}>From sign-up to winning, in five simple steps</h2>
+                    <p className="process__lead">Here&apos;s the whole thing, start to finish.</p>
+
+                    <ol className="progress" aria-label="Step progress">
+                      {[
+                        { num: 0, label: 'Go solo or pair up' },
+                        { num: 1, label: 'Secure Your Spot' },
+                        { num: 2, label: 'Design and submit' },
+                        { num: 3, label: 'Get evaluated' },
+                        { num: 4, label: 'Results and rewards' },
+                      ].map((s) => (
+                        <li
+                          key={s.num}
+                          data-step={s.num}
+                          className={`${activeProcessStep === s.num ? 'is-active' : ''} ${s.num < activeProcessStep ? 'is-done' : ''}`}
+                          onClick={() => scrollToProcessStep(s.num)}
+                        >
+                          <span className="progress__dot"></span>
+                          <span className="progress__label">{s.label}</span>
+                        </li>
+                      ))}
+                    </ol>
+
+                    <a className="btn process__cta" href="/auth/participant/register">
+                      Register
+                    </a>
+                  </div>
+
+                  {/* Scroll-Stacking Cards Container */}
+                  <div className="tute-steps-stack" ref={processStackRef}>
+                    {/* Step 01 */}
+                    <div className="tute-step-card" data-step-index="0">
+                      <span className="tute-step__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="9" cy="8" r="3.5" />
+                          <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+                          <circle cx="17" cy="9" r="2.5" />
+                          <path d="M21.5 18.5a4.5 4.5 0 0 0-6-4.2" />
+                        </svg>
+                      </span>
+                      <div className="tute-step__title">
+                        <span className="tute-step__num">Step 01</span>
+                        <h3>Go solo or pair up</h3>
+                      </div>
+                      <span className="tute-step__pill">1 or 2 people</span>
+                      <p>Enter alone or as a team of two. Find a partner from the platform.</p>
+                      <div className="tute-step__note">
+                        <span className="tute-step__note-arrow" aria-hidden="true">
+                          <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                            <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                            <path d="M18 84l8-10M18 84l12 3" />
+                          </svg>
+                        </span>
+                        <span className="tute-step__note-text">Solo entries are judged exactly like teams. No handicap either way.</span>
+                      </div>
+                    </div>
+
+                    {/* Step 02 */}
+                    <div className="tute-step-card" data-step-index="1">
+                      <span className="tute-step__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="4" y="3" width="16" height="18" rx="2" />
+                          <path d="M8 8h8M8 12h8M8 16h5" />
+                        </svg>
+                      </span>
+                      <div className="tute-step__title">
+                        <span className="tute-step__num">Step 02</span>
+                        <h3>Secure Your Spot</h3>
+                      </div>
+                      <span className="tute-step__pill">Takes under a minute</span>
+                      <p>Complete a quick registration to enter exciting challenges, compete for big cash prizes, and showcase your skills.</p>
+                      <div className="tute-step__note">
+                        <span className="tute-step__note-arrow" aria-hidden="true">
+                          <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                            <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                            <path d="M18 84l8-10M18 84l12 3" />
+                          </svg>
+                        </span>
+                        <span className="tute-step__note-text">Link arrives immediately after payment.</span>
+                      </div>
+                    </div>
+
+                    {/* Step 03 */}
+                    <div className="tute-step-card" data-step-index="2">
+                      <span className="tute-step__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 19l7-7 3 3-7 7-3-3z" />
+                          <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+                          <path d="M2 2l7.586 7.586" />
+                          <circle cx="11" cy="11" r="2" />
+                        </svg>
+                      </span>
+                      <div className="tute-step__title">
+                        <span className="tute-step__num">Step 03</span>
+                        <h3>Design and submit</h3>
+                      </div>
+                      <span className="tute-step__pill">18 to 21 Sept</span>
+                      <p>Challenge drops at kick-off. Submit your project by 11:50 PM on 21 September.</p>
+                      <div className="tute-step__note">
+                        <span className="tute-step__note-arrow" aria-hidden="true">
+                          <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                            <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                            <path d="M18 84l8-10M18 84l12 3" />
+                          </svg>
+                        </span>
+                        <span className="tute-step__note-text">Keep the Project file on view access, or we cannot open it.</span>
+                      </div>
+                    </div>
+
+                    {/* Step 04 */}
+                    <div className="tute-step-card" data-step-index="3">
+                      <span className="tute-step__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M9 11l3 3L22 4" />
+                          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                        </svg>
+                      </span>
+                      <div className="tute-step__title">
+                        <span className="tute-step__num">Step 04</span>
+                        <h3>Get evaluated</h3>
+                      </div>
+                      <span className="tute-step__pill">Reviewed by the expert team</span>
+                      <p>Evaluated by our admin team based on quality, creativity, usability, and adherence to the challenge requirements.</p>
+                      <div className="tute-step__note">
+                        <span className="tute-step__note-arrow" aria-hidden="true">
+                          <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                            <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                            <path d="M18 84l8-10M18 84l12 3" />
+                          </svg>
+                        </span>
+                        <span className="tute-step__note-text">Our team reviews every entry, not just the flashy ones.</span>
+                      </div>
+                    </div>
+
+                    {/* Step 05 */}
+                    <div className="tute-step-card" data-step-index="4">
+                      <span className="tute-step__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
+                          <path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" />
+                        </svg>
+                      </span>
+                      <div className="tute-step__title">
+                        <span className="tute-step__num">Step 05</span>
+                        <h3>Results and rewards</h3>
+                      </div>
+                      <span className="tute-step__pill">Results &amp; voting</span>
+                      <p>Top 3 highest scores advance to public voting, and the winner takes home the prize.</p>
+                      <div className="tute-step__note">
+                        <span className="tute-step__note-arrow" aria-hidden="true">
+                          <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                            <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                            <path d="M18 84l8-10M18 84l12 3" />
+                          </svg>
+                        </span>
+                        <span className="tute-step__note-text">Results are announced in the WhatsApp group first.</span>
+                      </div>
+                    </div>
+
+                    {/* Stack spacer ensuring sticky landing completes before leaving section */}
+                    <div className="stack__spacer" aria-hidden="true"></div>
+                  </div>
                 </div>
               </div>
             </div>

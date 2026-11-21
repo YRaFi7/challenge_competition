@@ -96,3 +96,53 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+export async function PUT(req: NextRequest) {
+  try {
+    const user = await getSessionUser();
+    if (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN' && user.role !== 'CHALLENGE_MANAGER')) {
+      return NextResponse.json({ error: 'Unauthorized. Admin permission required.' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const { id, challengeId, title, description, overview, rules, submissionDeadline, registrationFee, status, durationDisplay, prizePool } = body;
+
+    const targetId = id || challengeId;
+    if (!targetId) {
+      return NextResponse.json({ error: 'Challenge id is required.' }, { status: 400 });
+    }
+
+    const updateData: any = {};
+    if (title !== undefined) updateData.title = title;
+    if (description !== undefined) updateData.description = description;
+    if (overview !== undefined) updateData.overview = overview;
+    if (rules !== undefined) updateData.rules = rules;
+    if (registrationFee !== undefined) updateData.registrationFee = Number(registrationFee);
+    if (durationDisplay !== undefined) updateData.durationDisplay = durationDisplay;
+    if (prizePool !== undefined) updateData.prizePool = prizePool;
+    if (status !== undefined) updateData.status = status;
+    if (submissionDeadline !== undefined) {
+      updateData.submissionDeadline = submissionDeadline ? new Date(submissionDeadline) : null;
+    }
+
+    const updated = await prisma.challenge.update({
+      where: { id: targetId },
+      data: updateData,
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        adminId: user.id,
+        adminName: user.name,
+        action: 'Updated challenge details and deadline',
+        module: 'Challenge',
+        record: `${updated.code} · ${updated.title}`,
+        reason: 'Administrator updated challenge parameters from Payment section.',
+      },
+    });
+
+    return NextResponse.json({ success: true, challenge: updated });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}

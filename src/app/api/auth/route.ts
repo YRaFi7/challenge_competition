@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
       if (location !== undefined) dataToUpdate.location = location;
       if (qualification !== undefined) dataToUpdate.qualification = qualification;
       if (bio !== undefined) dataToUpdate.bio = bio;
-      if (profilePicture !== undefined) dataToUpdate.profilePicture = profilePicture;
+      if (profilePicture !== undefined) dataToUpdate.profilePicture = profilePicture ? profilePicture : null;
 
       // Calculate avatarInitials if name provided
       if (name) {

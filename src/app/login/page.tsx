@@ -328,20 +328,25 @@ function LoginPageInner() {
         .modal-overlay {
           position: fixed;
           inset: 0;
-          z-index: 50;
-          background: rgba(0, 0, 0, 0.85);
-          backdrop-filter: blur(8px);
-          display: grid;
-          place-items: center;
+          z-index: 99999;
+          background: rgba(5, 8, 6, 0.88);
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
           padding: 20px;
         }
 
         .modal-card {
-          width: min(420px, 100%);
-          background: #0d1410;
-          border: 1px solid rgba(255, 255, 255, 0.15);
+          width: min(460px, 100%);
+          background: rgba(11, 20, 16, 0.95);
+          backdrop-filter: blur(24px);
+          -webkit-backdrop-filter: blur(24px);
+          border: 1px solid rgba(52, 245, 197, 0.28);
           border-radius: 20px;
-          padding: 30px;
+          padding: 32px 28px;
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(52, 245, 197, 0.16);
           position: relative;
         }
       `}</style>

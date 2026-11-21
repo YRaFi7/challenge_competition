@@ -9,8 +9,17 @@ export async function GET() {
     const categories = await prisma.awardCategory.findMany({
       include: {
         nominations: {
+          where: {
+            status: { in: ['FINALIST', 'SHORTLISTED', 'WINNER'] },
+          },
           include: {
-            submission: true,
+            submission: {
+              include: {
+                files: true,
+                user: { select: { id: true, name: true, avatarInitials: true, profilePicture: true } },
+                challenge: true,
+              },
+            },
           },
         },
         votingCampaigns: true,

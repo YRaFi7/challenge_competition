@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { submissionId, challengeId, hackathonId, title, shortDescription, detailedWriteup, demoUrl, githubUrl, videoUrl, isDraft } = body;
+    const { submissionId, challengeId, hackathonId, title, shortDescription, detailedWriteup, demoUrl, githubUrl, videoUrl, isDraft, files } = body;
 
     if (submissionId) {
       // Update existing submission
@@ -90,7 +90,28 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      return NextResponse.json({ success: true, submission: updated });
+      if (files && Array.isArray(files) && files.length > 0) {
+        // Remove existing files and insert newly uploaded files
+        await prisma.submissionFile.deleteMany({ where: { submissionId } });
+        for (const file of files) {
+          await prisma.submissionFile.create({
+            data: {
+              submissionId,
+              fileName: file.fileName || file.name || 'file',
+              fileType: file.fileType || file.type || 'image/png',
+              fileSize: file.fileSize || file.size || '1 MB',
+              fileUrl: file.fileUrl || file.url || '',
+            },
+          });
+        }
+      }
+
+      const fullUpdated = await prisma.submission.findUnique({
+        where: { id: submissionId },
+        include: { files: true },
+      });
+
+      return NextResponse.json({ success: true, submission: fullUpdated });
     }
 
     // Create new submission
@@ -114,6 +135,25 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    if (files && Array.isArray(files) && files.length > 0) {
+      for (const file of files) {
+        await prisma.submissionFile.create({
+          data: {
+            submissionId: newSub.id,
+            fileName: file.fileName || file.name || 'file',
+            fileType: file.fileType || file.type || 'image/png',
+            fileSize: file.fileSize || file.size || '1 MB',
+            fileUrl: file.fileUrl || file.url || '',
+          },
+        });
+      }
+    }
+
+    const fullNewSub = await prisma.submission.findUnique({
+      where: { id: newSub.id },
+      include: { files: true },
+    });
+
     await prisma.notification.create({
       data: {
         userId: user.id,
@@ -123,7 +163,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({ success: true, submission: newSub });
+    return NextResponse.json({ success: true, submission: fullNewSub || newSub });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }

@@ -19,6 +19,140 @@ export default function WelcomePage() {
   const [intendedDestination, setIntendedDestination] = useState<string>('/participant');
   const [intendedRole, setIntendedRole] = useState<'participant' | 'judge' | 'public' | 'admin'>('participant');
 
+  // How it works scroll-stacking card animation (exact physics & logic from https://uiux-hackathon.tutedude.com/)
+  const [activeProcessStep, setActiveProcessStep] = useState(0);
+  const processStackRef = useRef<HTMLDivElement | null>(null);
+  const processIntroRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const stackEl = processStackRef.current;
+    const introEl = processIntroRef.current;
+    if (!stackEl) return;
+
+    const cards = Array.from(stackEl.querySelectorAll<HTMLElement>('.tute-step-card'));
+    if (!cards.length) return;
+
+    const centerStacks = () => {
+      const vh = window.innerHeight;
+      const isMobile = window.innerWidth <= 960;
+      if (isMobile) {
+        stackEl.style.removeProperty('--stack-top');
+        cards.forEach((card, i) => card.style.setProperty('--i', String(i)));
+        if (introEl) introEl.style.top = '';
+        return;
+      }
+      const gap = 16;
+      const h = cards[0].offsetHeight + (cards.length - 1) * gap;
+      let top = Math.round(vh / 2 - h / 2);
+      top = Math.max(top, 84);
+      stackEl.style.setProperty('--stack-top', `${top}px`);
+      stackEl.style.setProperty('--stack-gap', `${gap}px`);
+      cards.forEach((card, i) => card.style.setProperty('--i', String(i)));
+
+      if (introEl) {
+        introEl.style.top = `${Math.max(80, Math.round(vh / 2 - introEl.offsetHeight / 2))}px`;
+      }
+    };
+
+    const updateStack = () => {
+      const vh = window.innerHeight;
+      const isMobile = window.innerWidth <= 960;
+      if (isMobile) {
+        cards.forEach((card) => {
+          card.style.opacity = '';
+          card.style.removeProperty('--s');
+          card.style.removeProperty('--co');
+          card.style.removeProperty('--ty');
+        });
+        return;
+      }
+
+      const n = cards.length;
+      if (!n) return;
+      const stackTop = parseFloat(getComputedStyle(cards[0]).top) || 84;
+      const gap = 16;
+      const depth = new Array(n).fill(0);
+      const rawTop = (card: HTMLElement) =>
+        card.getBoundingClientRect().top - (parseFloat(card.style.getPropertyValue('--ty')) || 0);
+
+      for (let i = n - 2; i >= 0; i--) {
+        const curTop = rawTop(cards[i]);
+        const curH = cards[i].offsetHeight;
+        const nextTop = rawTop(cards[i + 1]);
+        const covered = Math.min(Math.max((curTop + curH - nextTop) / curH, 0), 1);
+        depth[i] = covered + depth[i + 1] * covered;
+      }
+
+      cards.forEach((card, i) => {
+        const d = Math.min(depth[i], 4);
+        let scale = 1 - d * 0.035;
+        let opacity = 1 - d * 0.14;
+
+        const prevTy = parseFloat(card.style.getPropertyValue('--ty')) || 0;
+        const top = card.getBoundingClientRect().top - prevTy;
+        const slot = stackTop + i * gap;
+        let ty = 0;
+        if (top > slot + 1) {
+          const dist = top - slot;
+          const travel = Math.min(dist, vh * 0.6);
+          ty = travel * 1.6;
+          const p = Math.min(Math.max(1 - dist / (vh * 0.6), 0), 1);
+          scale = 0.94 + 0.06 * p;
+          opacity = 0.55 + 0.45 * p;
+        }
+        card.style.setProperty('--ty', `${ty.toFixed(1)}px`);
+        card.style.setProperty('--s', scale.toFixed(4));
+        card.style.setProperty('--co', opacity.toFixed(3));
+      });
+
+      let active = 0;
+      const stickyTop = parseFloat(getComputedStyle(cards[0]).top) || 0;
+      cards.forEach((card, i) => {
+        const rt = card.getBoundingClientRect().top - (parseFloat(card.style.getPropertyValue('--ty')) || 0);
+        if (rt <= stickyTop + i * 16 + 32) active = i;
+      });
+      setActiveProcessStep(active);
+    };
+
+    let ticking = false;
+    const onScroll = () => {
+      if (!ticking) {
+        requestAnimationFrame(() => {
+          updateStack();
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    const relayout = () => {
+      centerStacks();
+      updateStack();
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', relayout);
+    relayout();
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', relayout);
+    };
+  }, []);
+
+  const scrollToProcessStep = (idx: number) => {
+    const stackEl = processStackRef.current;
+    if (!stackEl) return;
+    const cards = Array.from(stackEl.querySelectorAll<HTMLElement>('.tute-step-card'));
+    if (!cards[idx]) return;
+    const card = cards[idx];
+    const rect = card.getBoundingClientRect();
+    const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+    const stackTop = parseFloat(getComputedStyle(card).top) || 84;
+    const targetY = scrollTop + rect.top - stackTop;
+    window.scrollTo({ top: targetY, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     fetch('/api/auth')
       .then((res) => res.json())
@@ -730,37 +864,300 @@ export default function WelcomePage() {
           color: var(--mut);
         }
 
-        .landing-wrap .steps {
-          display: grid;
-          grid-template-columns: repeat(5, 1fr);
-          gap: 14px;
-          counter-reset: s;
-        }
-
-        .landing-wrap .step {
-          padding: 22px;
+        /* Process Section & Scroll-Stacking Cards Animation (Exact physics from Tutedude) */
+        .landing-wrap .process-section {
+          padding: 100px 0 60px;
           position: relative;
-          counter-increment: s;
+          background:
+            radial-gradient(800px 500px at 100% 10%, rgba(52, 245, 197, 0.05), transparent 70%),
+            var(--gl);
         }
 
-        .landing-wrap .step::after {
-          content: counter(s);
+        .landing-wrap .process__inner {
+          display: grid;
+          grid-template-columns: 0.82fr 1.35fr;
+          gap: 64px;
+          align-items: start;
+        }
+
+        .landing-wrap .process__intro {
+          position: sticky;
+          top: max(80px, calc(50vh - 275px));
+        }
+
+        .landing-wrap .process__intro h2 {
+          font-size: clamp(28px, 3.4vw, 38px);
+          font-weight: 700;
+          line-height: 1.2;
+          margin-bottom: 12px;
+          color: #ffffff;
+        }
+
+        .landing-wrap .process__lead {
+          font-size: 15px;
+          color: var(--mut);
+          max-width: 400px;
+          margin-bottom: 28px;
+        }
+
+        .landing-wrap .progress {
+          display: grid;
+          gap: 4px;
+          margin-bottom: 30px;
+          position: relative;
+          list-style: none;
+          padding: 0;
+        }
+
+        .landing-wrap .progress::before {
+          content: "";
           position: absolute;
-          right: 16px;
-          top: 6px;
-          font: 800 54px 'Bricolage Grotesque', sans-serif;
-          opacity: 0.1;
+          left: 9px;
+          top: 14px;
+          bottom: 14px;
+          width: 2px;
+          background: rgba(255, 255, 255, 0.1);
         }
 
-        .landing-wrap .step b {
-          display: block;
-          font: 700 18px 'Bricolage Grotesque', sans-serif;
-          margin-bottom: 6px;
+        .landing-wrap .progress li {
+          position: relative;
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 8px 0;
+          font-size: 15px;
+          color: var(--mut);
+          cursor: pointer;
+          transition: color .25s ease;
+          user-select: none;
         }
 
-        .landing-wrap .step span {
+        .landing-wrap .progress li:hover {
+          color: #ffffff;
+        }
+
+        .landing-wrap .progress__dot {
+          position: relative;
+          z-index: 1;
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          border: 2px solid rgba(255, 255, 255, 0.22);
+          background: #0d120f;
+          flex-shrink: 0;
+          transition: border-color .25s ease, background .25s ease, transform .25s ease, box-shadow .25s ease;
+        }
+
+        .landing-wrap .progress li.is-done {
+          color: #eef3f0;
+        }
+
+        .landing-wrap .progress li.is-done .progress__dot {
+          border-color: #34f5c5;
+          background: #34f5c5;
+          box-shadow: inset 0 0 0 3px #0d120f;
+        }
+
+        .landing-wrap .progress li.is-active {
+          color: #ffffff;
+          font-weight: 600;
+        }
+
+        .landing-wrap .progress li.is-active .progress__dot {
+          border-color: #34f5c5;
+          background: #34f5c5;
+          transform: scale(1.18);
+          box-shadow: 0 0 0 5px rgba(52, 245, 197, 0.22);
+        }
+
+        .landing-wrap .process__cta {
+          margin-top: 8px;
+          display: inline-flex;
+        }
+
+        .landing-wrap .tute-steps-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 18vh;
+          --stack-top: calc(50vh - 96px);
+          --stack-gap: 16px;
+        }
+
+        .landing-wrap .stack__spacer {
+          height: 44vh;
+          flex-shrink: 0;
+          pointer-events: none;
+        }
+
+        .landing-wrap .tute-step-card {
+          --s: 1;
+          position: sticky;
+          top: calc(var(--stack-top) + var(--i, 0) * var(--stack-gap));
+          margin: 0;
+          display: grid;
+          grid-template-columns: 46px 1fr auto;
+          grid-template-areas:
+            "icon title pill"
+            "icon desc desc"
+            "icon note note";
+          column-gap: 18px;
+          row-gap: 5px;
+          align-items: center;
+          padding: 18px 22px 18px 20px;
+          background: rgba(13, 18, 15, 0.94);
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          border: 1px solid rgba(52, 245, 197, 0.24);
+          border-radius: 14px;
+          box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.4), 0 16px 36px rgba(0, 0, 0, 0.7);
+          overflow: hidden;
+          transform: translateY(var(--ty, 0px)) scale(var(--s));
+          transform-origin: top center;
+          transition: box-shadow .25s ease, border-color .25s ease;
+          will-change: transform, opacity;
+        }
+
+        .landing-wrap .tute-step-card:hover {
+          border-color: rgba(52, 245, 197, 0.5);
+          box-shadow: 0 -4px 14px rgba(0,0,0,.4), 0 20px 45px rgba(0,0,0,.85), 0 0 30px rgba(52, 245, 197, 0.16);
+        }
+
+        .landing-wrap .tute-step-card > * {
+          opacity: var(--co, 1);
+          transition: opacity .15s linear;
+        }
+
+        .landing-wrap .tute-step__icon {
+          grid-area: icon;
+          display: inline-grid;
+          place-items: center;
+          width: 46px;
+          height: 46px;
+          border-radius: 10px;
+          background: rgba(52, 245, 197, 0.08);
+          border: 1px solid rgba(52, 245, 197, 0.25);
+          color: #34f5c5;
+        }
+
+        .landing-wrap .tute-step__icon svg {
+          width: 20px;
+          height: 20px;
+        }
+
+        .landing-wrap .tute-step__title {
+          grid-area: title;
+          min-width: 0;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .landing-wrap .tute-step__num {
+          display: inline-block;
+          flex-shrink: 0;
+          font-size: 11.5px;
+          font-weight: 700;
+          letter-spacing: .06em;
+          text-transform: uppercase;
+          color: #34f5c5;
+          vertical-align: middle;
+        }
+
+        .landing-wrap .tute-step-card h3 {
+          display: inline;
+          font-size: 18px;
+          font-weight: 700;
+          color: #ffffff;
+          letter-spacing: -.01em;
+          vertical-align: middle;
+          margin: 0;
+        }
+
+        .landing-wrap .tute-step-card p {
+          grid-area: desc;
+          margin: 0;
           font-size: 14px;
           color: var(--mut);
+          line-height: 1.5;
+        }
+
+        .landing-wrap .tute-step__pill {
+          grid-area: pill;
+          justify-self: end;
+          white-space: nowrap;
+          display: inline-block;
+          padding: 4px 12px;
+          border-radius: 999px;
+          background: rgba(52, 245, 197, 0.08);
+          border: 1px solid rgba(52, 245, 197, 0.25);
+          color: #34f5c5;
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        .landing-wrap .tute-step__note {
+          grid-area: note;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 6px;
+          padding-top: 8px;
+          border-top: 1px dashed rgba(255, 255, 255, 0.09);
+        }
+
+        .landing-wrap .tute-step__note-arrow {
+          flex-shrink: 0;
+          width: 22px;
+          height: 30px;
+          color: #34f5c5;
+          transform: scaleX(-1) rotate(10deg);
+          display: inline-block;
+        }
+
+        .landing-wrap .tute-step__note-arrow svg {
+          width: 100%;
+          height: 100%;
+        }
+
+        .landing-wrap .tute-step__note-text {
+          font-size: 13px;
+          font-style: italic;
+          font-weight: 500;
+          color: #a0b2a8;
+          line-height: 1.4;
+        }
+
+        @media (max-width: 960px) {
+          .landing-wrap .process__inner {
+            grid-template-columns: 1fr;
+            gap: 28px;
+          }
+          .landing-wrap .process__intro {
+            position: static;
+            margin-bottom: 8px;
+          }
+          .landing-wrap .progress,
+          .landing-wrap .process__cta {
+            display: none;
+          }
+          .landing-wrap .tute-steps-stack {
+            gap: 16px;
+          }
+          .landing-wrap .tute-step-card {
+            position: static;
+            transform: none !important;
+            grid-template-areas:
+              "icon title"
+              "icon desc"
+              "icon pill"
+              "icon note";
+          }
+          .landing-wrap .tute-step-card > * {
+            opacity: 1 !important;
+          }
+          .landing-wrap .stack__spacer {
+            display: none;
+          }
         }
 
         .landing-wrap .team {
@@ -862,24 +1259,32 @@ export default function WelcomePage() {
 
       {/* Header */}
       <header>
-        <div className="w nav">
-          <a className="logo" href="#top">
-            <i>P</i>Portfolio Builders <span style={{ fontWeight: 500, color: 'var(--mut)' }}>Challenges</span>
+        <div className="w nav" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '74px' }}>
+          <a className="logo" href="#top" style={{ textDecoration: 'none' }}>
+            <i>P</i>Portfolio Builders <span style={{ fontWeight: 500, color: 'var(--mut)', marginLeft: '4px' }}>Challenges</span>
           </a>
-          <nav aria-label="Main">
-            <a href="#portals" style={{ color: 'var(--t)', fontWeight: 700 }}>Select Portal ↓</a>
-            <a href="#types">Challenges</a>
-            <a href="#hackathons">Hackathons</a>
-            <a href="#awards">Awards</a>
-            <a href="#how">How it works</a>
+          <nav aria-label="Main" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', marginRight: '24px' }}>
+            <a href="#special" style={{ color: '#34f5c5', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: 'rgba(52,245,197,0.08)', borderRadius: '999px', border: '1px solid rgba(52,245,197,0.25)' }}>
+              <span>✨</span> Special Challenges
+              <span style={{ fontSize: '10px', background: 'rgba(52,245,197,0.2)', color: '#34f5c5', padding: '1px 7px', borderRadius: '999px', fontWeight: 700, letterSpacing: '0.04em' }}>Special</span>
+            </a>
+            <a href="#types" style={{ padding: '8px 16px', borderRadius: '999px' }}>Challenges</a>
+            <a href="#hackathons" style={{ padding: '8px 16px', borderRadius: '999px' }}>Hackathons</a>
+            <a href="#awards" style={{ padding: '8px 16px', borderRadius: '999px' }}>Awards</a>
+            <a href="#how" style={{ padding: '8px 16px', borderRadius: '999px' }}>How it works</a>
           </nav>
-          <a
-            className="btn o hv"
-            href="/login"
-          >
-            Sign in
-          </a>
-          <a className="btn hv" href="/register">Register</a>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <a
+              className="btn o hv"
+              href="/login"
+              style={{ padding: '9px 20px', fontSize: '14px', borderRadius: '999px' }}
+            >
+              Sign in
+            </a>
+            <a className="btn hv" href="/register" style={{ padding: '9px 22px', fontSize: '14px', borderRadius: '999px' }}>
+              Register
+            </a>
+          </div>
         </div>
       </header>
 
@@ -890,17 +1295,15 @@ export default function WelcomePage() {
           <canvas id="fx" ref={canvasRef} aria-hidden="true"></canvas>
           <div className="w hc">
             <h1>
-              Compete. Ship.
-              <br />
-              Get recognised.
+              Empowering Tech &amp; Design Careers.
             </h1>
             <p className="lead">Daily sprints, design battles, hackathons and yearly awards.</p>
             <p className="lead2">
-              Select your authorized portal below to register or sign in. Role-based access ensures participants, judges, public voters, and administrators work in dedicated environments.
+              We&apos;re more than a community. We&apos;re your launchpad to success.Invest in your future with us and turn your ambition into consistent action.
             </p>
             <div className="cta">
-              <a className="btn hv" href="#portals">
-                Select Your Portal
+              <a className="btn hv" href="/register">
+                Start Competing
               </a>
               <a className="btn o hv" href="#challenges">
                 Browse Challenges
@@ -970,122 +1373,160 @@ export default function WelcomePage() {
           </div>
         </section>
 
-        {/* ================= STEP 1: SELECT PORTAL (FOUR DEDICATED ENTRY POINTS) ================= */}
-        <section id="portals" style={{ background: 'linear-gradient(180deg, #010806, rgba(10, 92, 64, 0.15))', borderBottom: '1px solid var(--line)' }}>
+        {/* ================= SPECIAL CHALLENGES & SPOTLIGHT ================= */}
+        <section id="special" style={{ background: 'linear-gradient(180deg, rgba(8, 25, 18, 0.7), #010806)', borderBottom: '1px solid rgba(52, 245, 197, 0.2)', padding: '60px 0' }}>
           <div className="w">
-            <span className="pill" style={{ marginBottom: '10px' }}>Entry Points</span>
-            <h2>Select your authorized portal</h2>
-            <p className="sub">
-              Access is strictly partitioned by account role. Choose your designated portal below to sign in or create an account.
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', marginBottom: '24px' }}>
+              <div>
+                <span className="pill" style={{ background: 'rgba(52, 245, 197, 0.15)', color: '#34f5c5', borderColor: 'rgba(52, 245, 197, 0.35)', marginBottom: '8px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span>✨</span> Special Spotlight
+                </span>
+                <h2 style={{ fontSize: '32px', margin: '6px 0 4px', fontWeight: 800 }}>Special Challenges & Live Sprints</h2>
+                <p className="sub" style={{ margin: 0, color: 'var(--mut)', fontSize: '15px' }}>
+                  Exclusive high-stakes design battles with accelerated timelines, verified jury reviews, and direct talent contracts.
+                </p>
+              </div>
+              <a
+                className="btn hv"
+                href="/participant"
+                onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
+                style={{ background: 'linear-gradient(135deg, #1d6a46, #26835a)', borderColor: '#34f5c5', color: '#fff' }}
+              >
+                <span>✨</span> Explore Special Challenges →
+              </a>
+            </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px' }}>
-              {/* Portal 1: Participant */}
-              <div className="type hv" style={{ minHeight: '220px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '26px' }}>
-                <div>
-                  <div className="ic">👤</div>
-                  <b>Participant Portal</b>
-                  <span style={{ display: 'block', margin: '8px 0 16px' }}>
-                    For designers & developers competing in challenges, submitting projects, and managing teams.
-                  </span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+              <div
+                style={{
+                  background: 'rgba(11, 20, 16, 0.75)',
+                  backdropFilter: 'blur(16px)',
+                  border: '1px solid rgba(52, 245, 197, 0.28)',
+                  borderRadius: '16px',
+                  padding: '24px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                  <span className="pill dot" style={{ background: 'rgba(47, 158, 99, 0.2)', color: '#34f5c5' }}>Registration Open</span>
+                  <span style={{ fontSize: '12px', color: '#34f5c5', fontWeight: 700, letterSpacing: '0.05em' }}>SP-01 · 24H BLITZ</span>
                 </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <a
-                    className="btn hv"
-                    href="/auth/participant/login"
-                    onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
-                    style={{ padding: '8px 16px', fontSize: '13px' }}
-                  >
-                    Sign in
-                  </a>
-                  <a
-                    className="btn o hv"
-                    href="/auth/participant/register"
-                    onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
-                    style={{ padding: '8px 16px', fontSize: '13px' }}
-                  >
-                    Register
-                  </a>
+                <h3 style={{ fontSize: '20px', margin: '0 0 8px', fontWeight: 700 }}>AI Design Copilot Interface</h3>
+                <p style={{ color: 'var(--mut)', fontSize: '14px', lineHeight: 1.5, marginBottom: '16px' }}>
+                  Architect the generative workspace of tomorrow. Craft seamless multi-modal prompt controls, real-time canvas manipulations, and friction-free asset export.
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', background: 'rgba(255,255,255,0.03)', padding: '12px', borderRadius: '10px', marginBottom: '16px' }}>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Prize Pool</span>
+                    <b style={{ color: '#34f5c5', fontSize: '14px' }}>₹1,50,000</b>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Format</span>
+                    <b style={{ fontSize: '13px' }}>Solo / Team 2-4</b>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Fee</span>
+                    <b style={{ fontSize: '13px' }}>₹149</b>
+                  </div>
                 </div>
+                <a
+                  className="btn hv"
+                  href="/participant"
+                  onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  Register Now (₹149)
+                </a>
               </div>
 
-              {/* Portal 2: Judge */}
-              <div className="type hv" style={{ minHeight: '220px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '26px' }}>
-                <div>
-                  <div className="ic">⚖️</div>
-                  <b>Judge Portal</b>
-                  <span style={{ display: 'block', margin: '8px 0 16px' }}>
-                    For authorized industry experts evaluating assigned submissions using admin-defined rubrics.
-                  </span>
+              <div
+                style={{
+                  background: 'rgba(11, 20, 16, 0.75)',
+                  backdropFilter: 'blur(16px)',
+                  border: '1px solid rgba(52, 245, 197, 0.28)',
+                  borderRadius: '16px',
+                  padding: '24px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                  <span className="pill dot" style={{ background: 'rgba(47, 158, 99, 0.2)', color: '#34f5c5' }}>Registration Open</span>
+                  <span style={{ fontSize: '12px', color: '#34f5c5', fontWeight: 700, letterSpacing: '0.05em' }}>SP-02 · 48H SPRINT</span>
                 </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <a
-                    className="btn hv"
-                    href="/auth/judge/login"
-                    onClick={(e) => handleRestrictedClick(e, '/judge', 'judge')}
-                    style={{ padding: '8px 16px', fontSize: '13px' }}
-                  >
-                    Sign in
-                  </a>
-                  <a
-                    className="btn o hv"
-                    href="/auth/judge/register"
-                    onClick={(e) => handleRestrictedClick(e, '/judge', 'judge')}
-                    style={{ padding: '8px 16px', fontSize: '13px' }}
-                  >
-                    Apply as Judge
-                  </a>
+                <h3 style={{ fontSize: '20px', margin: '0 0 8px', fontWeight: 700 }}>Fintech Onboarding & Biometrics</h3>
+                <p style={{ color: 'var(--mut)', fontSize: '14px', lineHeight: 1.5, marginBottom: '16px' }}>
+                  Eliminate onboarding drop-offs for digital banks. Modernize identity verification, fraud-prevention UX, and zero-click authorization loops.
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', background: 'rgba(255,255,255,0.03)', padding: '12px', borderRadius: '10px', marginBottom: '16px' }}>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Prize Pool</span>
+                    <b style={{ color: '#34f5c5', fontSize: '14px' }}>₹1,00,000</b>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Format</span>
+                    <b style={{ fontSize: '13px' }}>Solo / Team 2-4</b>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Fee</span>
+                    <b style={{ fontSize: '13px' }}>₹149</b>
+                  </div>
                 </div>
+                <a
+                  className="btn hv"
+                  href="/participant"
+                  onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  Register Now (₹149)
+                </a>
               </div>
 
-              {/* Portal 3: Public Voting */}
-              <div className="type hv" style={{ minHeight: '220px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '26px' }}>
-                <div>
-                  <div className="ic">🗳️</div>
-                  <b>Public Voting Portal</b>
-                  <span style={{ display: 'block', margin: '8px 0 16px' }}>
-                    For public users casting verified votes for nominees in the Annual People’s Choice Awards.
-                  </span>
+              <div
+                style={{
+                  background: 'rgba(11, 20, 16, 0.75)',
+                  backdropFilter: 'blur(16px)',
+                  border: '1px solid rgba(52, 245, 197, 0.28)',
+                  borderRadius: '16px',
+                  padding: '24px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                  <span className="pill dot" style={{ background: 'rgba(47, 158, 99, 0.2)', color: '#34f5c5' }}>Registration Open</span>
+                  <span style={{ fontSize: '12px', color: '#34f5c5', fontWeight: 700, letterSpacing: '0.05em' }}>SP-03 · SPECIAL EDITION</span>
                 </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <a
-                    className="btn hv"
-                    href="/auth/public/login"
-                    onClick={(e) => handleRestrictedClick(e, '/public#voting', 'public')}
-                    style={{ padding: '8px 16px', fontSize: '13px' }}
-                  >
-                    Sign in to vote
-                  </a>
-                  <a
-                    className="btn o hv"
-                    href="/auth/public/register"
-                    onClick={(e) => handleRestrictedClick(e, '/public#voting', 'public')}
-                    style={{ padding: '8px 16px', fontSize: '13px' }}
-                  >
-                    Register to vote
-                  </a>
+                <h3 style={{ fontSize: '20px', margin: '0 0 8px', fontWeight: 700 }}>Spatial Audio & UI Redesign</h3>
+                <p style={{ color: 'var(--mut)', fontSize: '14px', lineHeight: 1.5, marginBottom: '16px' }}>
+                  Create next-generation audio player immersion. Integrate 3D soundstage controls, gesture-based scrubbing, and contextual lyrics visualizers.
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', background: 'rgba(255,255,255,0.03)', padding: '12px', borderRadius: '10px', marginBottom: '16px' }}>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Prize Pool</span>
+                    <b style={{ color: '#34f5c5', fontSize: '14px' }}>₹2,00,000</b>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Format</span>
+                    <b style={{ fontSize: '13px' }}>Solo / Team 2-4</b>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Fee</span>
+                    <b style={{ fontSize: '13px' }}>₹199</b>
+                  </div>
                 </div>
-              </div>
-
-              {/* Portal 4: Administrator */}
-              <div className="type hv" style={{ minHeight: '220px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '26px', border: '1px solid rgba(180, 83, 77, 0.4)' }}>
-                <div>
-                  <div className="ic" style={{ background: 'rgba(180, 83, 77, 0.15)', borderColor: 'rgba(180, 83, 77, 0.3)', color: '#e0908b' }}>🛡️</div>
-                  <b style={{ color: '#eef3f0' }}>Admin Portal</b>
-                  <span style={{ display: 'block', margin: '8px 0 16px', color: '#8a9a90' }}>
-                    Restricted workspace for authorized platform administrators and management modules.
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <a
-                    className="btn hv"
-                    href="/auth/admin/login"
-                    onClick={(e) => handleRestrictedClick(e, '/admin', 'admin')}
-                    style={{ padding: '8px 16px', fontSize: '13px', background: '#1b6b46', borderColor: '#1b6b46' }}
-                  >
-                    Admin Sign In
-                  </a>
-                </div>
+                <a
+                  className="btn hv"
+                  href="/participant"
+                  onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  Register Now (₹199)
+                </a>
               </div>
             </div>
           </div>
@@ -1334,10 +1775,10 @@ export default function WelcomePage() {
                       <span className="tag">Hackathon</span>
                     </div>
                     <h3>Kerala Product Hackathon</h3>
-                    <p>Build a working product with a team. Online and in-person tracks.</p>
+                    <p>Build a working product with a team. 100% Online tracks.</p>
                     <div className="tags">
                       <span className="tag">Team 2–4</span>
-                      <span className="tag">Online + Offline</span>
+                      <span className="tag">100% Online</span>
                     </div>
                     <div className="cnt">
                       <div>
@@ -1375,7 +1816,7 @@ export default function WelcomePage() {
                       <span className="tag">24-Hour</span>
                     </div>
                     <h3>E-commerce checkout redesign</h3>
-                    <p>Winners and nominees are published. See the top entries and judges’ notes.</p>
+                    <p>Winners and nominees are published. See the top entries and evaluation notes.</p>
                     <div className="tags">
                       <span className="tag">Completed 9 Nov</span>
                     </div>
@@ -1417,34 +1858,21 @@ export default function WelcomePage() {
           <div className="w">
             <div className="hack">
               <div>
-                <h2>Hackathons, online or on site</h2>
+                <h2>Hackathons, 100% Online</h2>
                 <p className="sub" style={{ color: '#b8dcc4' }}>
-                  Build with a team, present your work and compete for cash prizes. Each event publishes its own prize pool and rules.
+                  Build with a team, present your work and compete for cash prizes. All challenges and hackathons are conducted completely online.
                 </p>
-                <div className="tabs" role="group" aria-label="Participation mode" style={{ background: 'rgba(255,255,255,.1)' }}>
-                  <button
-                    aria-pressed={hackathonMode === 'on'}
-                    onClick={() => setHackathonMode('on')}
-                    style={{ color: '#b8dcc4' }}
-                  >
-                    Online
-                  </button>
-                  <button
-                    aria-pressed={hackathonMode === 'off'}
-                    onClick={() => setHackathonMode('off')}
-                    style={{ color: '#b8dcc4' }}
-                  >
-                    Offline
-                  </button>
+                <div style={{ margin: '14px 0 16px' }}>
+                  <span className="tag" style={{ background: 'rgba(52,245,197,0.18)', color: '#34f5c5', border: '1px solid rgba(52,245,197,0.3)', padding: '6px 14px', borderRadius: '999px', fontWeight: 600 }}>
+                    🌐 Completely Online Event Format
+                  </span>
                 </div>
                 <div className="prize">
                   Up to ₹10 lakh
                   <small>Maximum pool. The actual amount varies by event.</small>
                 </div>
                 <p style={{ color: '#b8dcc4', margin: '14px 0 24px' }}>
-                  {hackathonMode === 'on'
-                    ? 'Join from anywhere. You will get the call link and schedule after registering.'
-                    : 'Meet at the venue with your team. Venue details are sent after you register.'}
+                  Join from anywhere. Live streaming, team collaboration channels, and mentor check-ins are conducted completely online.
                 </p>
                 <a
                   className="btn hv"
@@ -1486,7 +1914,7 @@ export default function WelcomePage() {
               <div className="award hv">
                 <span className="pill">Best Case Study</span>
                 <h3>Three groups, one trophy each</h3>
-                <span>Judged by case-study quality.</span>
+                <span>Evaluated by case-study quality.</span>
                 <div className="tags" style={{ marginTop: '12px' }}>
                   <span className="tag">Students</span>
                   <span className="tag">Agencies</span>
@@ -1603,43 +2031,187 @@ export default function WelcomePage() {
           </div>
         </section>
 
-        {/* Section: How registration works */}
-        <section id="how" style={{ background: 'var(--gl)' }}>
+        {/* Section: How it works (Exact Tutedude Animation & Stacking Mechanics) */}
+        <section id="how" className="process-section">
           <div className="w">
-            <h2>How registration works</h2>
-            <p className="sub">The fee and team rules are shown before you confirm. Your spot is counted once payment is confirmed.</p>
-            <div className="steps">
-              <div className="step hv">
-                <b>Choose</b>
-                <span>Open a challenge and read the brief, fee and dates.</span>
+            <div className="process__inner">
+              {/* Sticky Intro Column with Connected Progress Indicator */}
+              <div className="process__intro" ref={processIntroRef}>
+                <span className="pill" style={{ background: 'rgba(52, 245, 197, 0.1)', color: '#34f5c5', borderColor: 'rgba(52, 245, 197, 0.25)', marginBottom: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34f5c5' }}></span>
+                  How it works
+                </span>
+                <h2>From sign-up to winning, in five simple steps</h2>
+                <p className="process__lead">Here&apos;s the whole thing, start to finish.</p>
+
+                <ol className="progress" aria-label="Step progress">
+                  {[
+                    { num: 0, label: 'Go solo or pair up' },
+                    { num: 1, label: 'Secure Your Spot' },
+                    { num: 2, label: 'Design and submit' },
+                    { num: 3, label: 'Get evaluated' },
+                    { num: 4, label: 'Results and rewards' },
+                  ].map((s) => (
+                    <li
+                      key={s.num}
+                      data-step={s.num}
+                      className={`${activeProcessStep === s.num ? 'is-active' : ''} ${s.num < activeProcessStep ? 'is-done' : ''}`}
+                      onClick={() => scrollToProcessStep(s.num)}
+                    >
+                      <span className="progress__dot"></span>
+                      <span className="progress__label">{s.label}</span>
+                    </li>
+                  ))}
+                </ol>
+
+                <a
+                  className="btn process__cta"
+                  href="/auth/participant/register"
+                  onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}
+                >
+                  Register
+                </a>
               </div>
-              <div className="step hv">
-                <b>Solo or team</b>
-                <span>Pick a format the challenge allows.</span>
+
+              {/* Scroll-Stacking Cards Container */}
+              <div className="tute-steps-stack" ref={processStackRef}>
+                {/* Step 01 */}
+                <div className="tute-step-card" data-step-index="0">
+                  <span className="tute-step__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="9" cy="8" r="3.5" />
+                      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+                      <circle cx="17" cy="9" r="2.5" />
+                      <path d="M21.5 18.5a4.5 4.5 0 0 0-6-4.2" />
+                    </svg>
+                  </span>
+                  <div className="tute-step__title">
+                    <span className="tute-step__num">Step 01</span>
+                    <h3>Go solo or pair up</h3>
+                  </div>
+                  <span className="tute-step__pill">1 or 2 people</span>
+                  <p>Enter alone or as a team of two. Find a partner from the platform.</p>
+                  <div className="tute-step__note">
+                    <span className="tute-step__note-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                        <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                        <path d="M18 84l8-10M18 84l12 3" />
+                      </svg>
+                    </span>
+                    <span className="tute-step__note-text">Solo entries are judged exactly like teams. No handicap either way.</span>
+                  </div>
+                </div>
+
+                {/* Step 02 */}
+                <div className="tute-step-card" data-step-index="1">
+                  <span className="tute-step__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="4" y="3" width="16" height="18" rx="2" />
+                      <path d="M8 8h8M8 12h8M8 16h5" />
+                    </svg>
+                  </span>
+                  <div className="tute-step__title">
+                    <span className="tute-step__num">Step 02</span>
+                    <h3>Secure Your Spot</h3>
+                  </div>
+                  <span className="tute-step__pill">Takes under a minute</span>
+                  <p>Complete a quick registration to enter exciting challenges, compete for big cash prizes, and showcase your skills.</p>
+                  <div className="tute-step__note">
+                    <span className="tute-step__note-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                        <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                        <path d="M18 84l8-10M18 84l12 3" />
+                      </svg>
+                    </span>
+                    <span className="tute-step__note-text">Link arrives immediately after payment.</span>
+                  </div>
+                </div>
+
+                {/* Step 03 */}
+                <div className="tute-step-card" data-step-index="2">
+                  <span className="tute-step__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 19l7-7 3 3-7 7-3-3z" />
+                      <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+                      <path d="M2 2l7.586 7.586" />
+                      <circle cx="11" cy="11" r="2" />
+                    </svg>
+                  </span>
+                  <div className="tute-step__title">
+                    <span className="tute-step__num">Step 03</span>
+                    <h3>Design and submit</h3>
+                  </div>
+                  <span className="tute-step__pill">18 to 21 Sept</span>
+                  <p>Challenge drops at kick-off. Submit your project by 11:50 PM on 21 September.</p>
+                  <div className="tute-step__note">
+                    <span className="tute-step__note-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                        <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                        <path d="M18 84l8-10M18 84l12 3" />
+                      </svg>
+                    </span>
+                    <span className="tute-step__note-text">Keep the Project file on view access, or we cannot open it.</span>
+                  </div>
+                </div>
+
+                {/* Step 04 */}
+                <div className="tute-step-card" data-step-index="3">
+                  <span className="tute-step__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9 11l3 3L22 4" />
+                      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                    </svg>
+                  </span>
+                  <div className="tute-step__title">
+                    <span className="tute-step__num">Step 04</span>
+                    <h3>Get evaluated</h3>
+                  </div>
+                  <span className="tute-step__pill">Reviewed by the expert team</span>
+                  <p>Evaluated by our admin team based on quality, creativity, usability, and adherence to the challenge requirements.</p>
+                  <div className="tute-step__note">
+                    <span className="tute-step__note-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                        <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                        <path d="M18 84l8-10M18 84l12 3" />
+                      </svg>
+                    </span>
+                    <span className="tute-step__note-text">Our team reviews every entry, not just the flashy ones.</span>
+                  </div>
+                </div>
+
+                {/* Step 05 */}
+                <div className="tute-step-card" data-step-index="4">
+                  <span className="tute-step__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
+                      <path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" />
+                    </svg>
+                  </span>
+                  <div className="tute-step__title">
+                    <span className="tute-step__num">Step 05</span>
+                    <h3>Results and rewards</h3>
+                  </div>
+                  <span className="tute-step__pill">Results &amp; voting</span>
+                  <p>Top 3 highest scores advance to public voting, and the winner takes home the prize.</p>
+                  <div className="tute-step__note">
+                    <span className="tute-step__note-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 64 88" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 6c22 4 40 22 36 42-3 14-17 22-27 16-9-6-7-20 4-22 12-2 20 10 17 24-3 11-14 18-30 18" />
+                        <path d="M22 9c19 5 33 20 31 37" opacity=".35" />
+                        <path d="M18 84l8-10M18 84l12 3" />
+                      </svg>
+                    </span>
+                    <span className="tute-step__note-text">Results are announced in the community first.</span>
+                  </div>
+                </div>
+
+                {/* Stack spacer ensuring sticky landing completes before leaving section */}
+                <div className="stack__spacer" aria-hidden="true"></div>
               </div>
-              <div className="step hv">
-                <b>Check your team</b>
-                <span>Teams need 2 to 4 members.</span>
-              </div>
-              <div className="step hv">
-                <b>Pay</b>
-                <span>Confirm the fee in rupees.</span>
-              </div>
-              <div className="step hv">
-                <b>Submit</b>
-                <span>Upload before the deadline and track your status.</span>
-              </div>
-            </div>
-            <div className="team">
-              <div className="av">
-                <i></i>
-                <i></i>
-                <i></i>
-                <i></i>
-              </div>
-              <span>
-                <b>Team of 4</b> – valid. Add 2 to 4 people to continue. A team of 1 or 5 cannot register.
-              </span>
             </div>
           </div>
         </section>
@@ -1694,7 +2266,6 @@ export default function WelcomePage() {
               <h4>Portals</h4>
               <a href="/public" onClick={(e) => handleRestrictedClick(e, '/public', 'public')}>Public Website</a>
               <a href="/participant" onClick={(e) => handleRestrictedClick(e, '/participant', 'participant')}>Participant Portal</a>
-              <a href="/judge" onClick={(e) => handleRestrictedClick(e, '/judge', 'judge')}>Judge Portal</a>
               <a href="/admin" onClick={(e) => handleRestrictedClick(e, '/admin', 'admin')}>Admin Portal</a>
             </div>
             <div>

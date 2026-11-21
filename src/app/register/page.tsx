@@ -240,27 +240,7 @@ function RegisterSelectionInner() {
             </Link>
           </div>
 
-          {/* Card 2: Judge */}
-          <div className="reg-card">
-            <div className="card-top">
-              <div className="card-icon">⚖️</div>
-              <span className="card-role">Judges</span>
-              <h2 className="card-title">Judges Registration</h2>
-              <p className="card-desc">
-                For authorized industry professionals evaluating assigned submissions using admin-defined rubric criteria.
-              </p>
-              <ul className="card-points">
-                <li><span>✓</span> Structured rubric evaluation & feedback</li>
-                <li><span>✓</span> Anonymous double-blind submission scoring</li>
-                <li><span>✓</span> Requires administrator verification</li>
-              </ul>
-            </div>
-            <Link href={`/auth/judge/register${redirectQuery}`} className="card-btn">
-              Register as Judge →
-            </Link>
-          </div>
-
-          {/* Card 3: Public */}
+          {/* Card 2: Public */}
           <div className="reg-card">
             <div className="card-top">
               <div className="card-icon">🗳️</div>

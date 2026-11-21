@@ -108,23 +108,27 @@ export default function ForgotPasswordModal({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 100,
-        background: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        display: 'grid',
-        placeItems: 'center',
-        padding: '16px',
+        zIndex: 99999,
+        background: 'rgba(5, 8, 6, 0.88)',
+        backdropFilter: 'blur(20px)',
+        WebkitBackdropFilter: 'blur(20px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '20px',
       }}
       onClick={onClose}
     >
       <div
         style={{
-          width: 'min(440px, 100%)',
-          background: 'rgba(16, 24, 20, 0.98)',
-          border: '1px solid rgba(255, 255, 255, 0.14)',
+          width: 'min(460px, 100%)',
+          background: 'rgba(11, 20, 16, 0.95)',
+          backdropFilter: 'blur(24px)',
+          WebkitBackdropFilter: 'blur(24px)',
+          border: '1px solid rgba(52, 245, 197, 0.28)',
           borderRadius: '20px',
-          padding: '28px 24px',
-          boxShadow: '0 25px 50px rgba(0, 0, 0, 0.8)',
+          padding: '32px 28px',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(52, 245, 197, 0.16)',
           position: 'relative',
           color: '#eef3f0',
         }}

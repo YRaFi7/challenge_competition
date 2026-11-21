@@ -12,13 +12,15 @@ export default function JudgePortalPage() {
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [evaluations, setEvaluations] = useState<any[]>([]);
 
-  // Scoring state for current submission (#1024)
+  // Scoring & Evaluation state
+  const [selectedSubmission, setSelectedSubmission] = useState<any>(null);
+  const [directMarkOnHundred, setDirectMarkOnHundred] = useState<number>(85);
   const [scores, setScores] = useState<{ [key: string]: number }>({
-    visual: 20,
-    ux: 22,
+    visual: 21,
+    ux: 21,
     creativity: 17,
-    technical: 18,
-    presentation: 8,
+    technical: 17,
+    presentation: 9,
   });
 
   const [feedback, setFeedback] = useState(
@@ -44,6 +46,60 @@ export default function JudgePortalPage() {
   };
 
   const totalScore = Object.values(scores).reduce((a, b) => a + b, 0);
+
+  // Requirement 6: Judges can mark on hundred directly or via rubric criteria
+  const handleDirectMarkChange = (val: number) => {
+    const clamped = Math.min(100, Math.max(0, val || 0));
+    setDirectMarkOnHundred(clamped);
+    const visual = Math.round((clamped * 25) / 100);
+    const ux = Math.round((clamped * 25) / 100);
+    const creativity = Math.round((clamped * 20) / 100);
+    const technical = Math.round((clamped * 20) / 100);
+    const presentation = Math.max(0, clamped - (visual + ux + creativity + technical));
+    setScores({ visual, ux, creativity, technical, presentation });
+  };
+
+  const handleCriterionChange = (key: string, val: number, max: number) => {
+    const clamped = Math.min(max, Math.max(0, val || 0));
+    const nextScores = { ...scores, [key]: clamped };
+    setScores(nextScores);
+    const newTotal = Object.values(nextScores).reduce((a, b) => a + b, 0);
+    setDirectMarkOnHundred(newTotal);
+  };
+
+  const handleSelectSubmissionToReview = (sub: any) => {
+    setSelectedSubmission(sub);
+    const existingEval = evaluations.find((e) => e.submissionId === sub.id);
+    if (existingEval) {
+      const total = existingEval.totalScore || 85;
+      setDirectMarkOnHundred(total);
+      if (existingEval.scores && existingEval.scores.length > 0) {
+        const scMap: { [key: string]: number } = { visual: 20, ux: 20, creativity: 18, technical: 18, presentation: 8 };
+        existingEval.scores.forEach((s: any) => {
+          const critName = (s.criterion?.name || s.criterionId || '').toLowerCase();
+          if (critName.includes('visual')) scMap.visual = s.score;
+          else if (critName.includes('ux') || critName.includes('user')) scMap.ux = s.score;
+          else if (critName.includes('creativ')) scMap.creativity = s.score;
+          else if (critName.includes('tech')) scMap.technical = s.score;
+          else if (critName.includes('presen')) scMap.presentation = s.score;
+        });
+        setScores(scMap);
+      } else {
+        handleDirectMarkChange(total);
+      }
+      setFeedback(existingEval.feedback || '');
+      setStrengths(existingEval.strengths || '');
+      setImprovements(existingEval.improvementAreas || '');
+      setIsEvaluationLocked(existingEval.status === 'SUBMITTED' && !existingEval.isReopened);
+    } else {
+      handleDirectMarkChange(85);
+      setFeedback('A confident redesign with clear reasoning. The flow reduces effort without hiding important choices.');
+      setStrengths('Strong hierarchy on the payment step. Thoughtful error recovery.');
+      setImprovements('Empty and loading states need more attention. Add accessibility notes.');
+      setIsEvaluationLocked(false);
+    }
+    navigateTo('submission');
+  };
 
   // Sync hash routing
   useEffect(() => {
@@ -92,7 +148,7 @@ export default function JudgePortalPage() {
 
   const handleSaveDraft = async () => {
     try {
-      const sub = submissions[0];
+      const sub = selectedSubmission || submissions[0];
       const res = await fetch('/api/evaluations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -117,7 +173,7 @@ export default function JudgePortalPage() {
 
   const handleFinalSubmit = async () => {
     try {
-      const sub = submissions[0];
+      const sub = selectedSubmission || submissions[0];
       const res = await fetch('/api/evaluations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -128,13 +184,15 @@ export default function JudgePortalPage() {
           strengths,
           improvementAreas: improvements,
           isFinal: true,
+          recommendAs: recommendChoice,
+          recommendNotes,
         }),
       });
       const data = await res.json();
       if (data.success) {
         setIsEvaluationLocked(true);
         setShowConfirmModal(false);
-        showToast('Final evaluation submitted and locked!');
+        showToast(`Final evaluation submitted and locked at ${totalScore}/100 marks!`);
         fetchData();
       }
     } catch {
@@ -146,7 +204,7 @@ export default function JudgePortalPage() {
 
   const handleConfirmRecommendation = async () => {
     try {
-      const sub = submissions[0];
+      const sub = selectedSubmission || submissions[0];
       await fetch('/api/evaluations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -808,6 +866,75 @@ export default function JudgePortalPage() {
           z-index: 9999;
           box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
         }
+
+        /* Centered Glass Card Modal */
+        .modal-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(5, 8, 6, 0.88);
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          z-index: 99999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          margin: 0;
+          animation: modalFadeIn 0.2s ease-out;
+          box-sizing: border-box;
+        }
+
+        @keyframes modalFadeIn {
+          from { opacity: 0; transform: scale(0.97); }
+          to { opacity: 1; transform: scale(1); }
+        }
+
+        .modal-card {
+          background: rgba(11, 20, 16, 0.95);
+          backdrop-filter: blur(24px);
+          -webkit-backdrop-filter: blur(24px);
+          border: 1px solid rgba(52, 245, 197, 0.28);
+          border-radius: 20px;
+          width: 100%;
+          max-width: 520px;
+          max-height: 90vh;
+          overflow-y: auto;
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(52, 245, 197, 0.16);
+          position: relative;
+        }
+
+        .modal-header {
+          padding: 20px 24px;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        .modal-header h2 {
+          font-size: 18px;
+          font-weight: 700;
+          margin: 0;
+          color: #ffffff;
+        }
+
+        .modal-close-btn {
+          background: rgba(255, 255, 255, 0.08);
+          border: none;
+          color: #a0b2a8;
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          font-size: 14px;
+        }
+
+        .modal-body {
+          padding: 24px;
+        }
       `}</style>
 
       {toastMsg && <div className="toast-pill">{toastMsg}</div>}
@@ -1386,14 +1513,13 @@ export default function JudgePortalPage() {
                 </div>
 
                 <div className="gl" style={{ padding: '14px 16px', marginBottom: '18px', color: '#c3cec8' }}>
-                  Anonymous judging is on for this round. Participant identities are hidden.
+                  Anonymous judging is active for this evaluation cycle. Review project deliverables, prototypes, and award marks on hundred.
                 </div>
 
                 <div className="chips">
-                  <button aria-pressed="true">All 38</button>
-                  <button aria-pressed="false">Pending review 6</button>
-                  <button aria-pressed="false">In progress 3</button>
-                  <button aria-pressed="false">Evaluated 29</button>
+                  <button aria-pressed="true">All {submissions.length || 38}</button>
+                  <button aria-pressed="false">Pending review {submissions.filter((s) => !evaluations.some((e) => e.submissionId === s.id && e.status === 'SUBMITTED')).length}</button>
+                  <button aria-pressed="false">Evaluated {evaluations.filter((e) => e.status === 'SUBMITTED').length || 29}</button>
                 </div>
 
                 <div className="sc">
@@ -1402,68 +1528,85 @@ export default function JudgePortalPage() {
                       <tr>
                         <th>Submission</th>
                         <th>Challenge</th>
-                        <th>Type</th>
+                        <th>Deliverables</th>
                         <th>Submitted</th>
-                        <th>Deadline</th>
+                        <th>Score</th>
                         <th>My evaluation</th>
                         <th></th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        <td>
-                          <b>#1024 · Checkout flow</b>
-                          <small>Anonymous A-17</small>
-                        </td>
-                        <td>UI Redesign</td>
-                        <td>Prototype + PDF</td>
-                        <td>14 Nov</td>
-                        <td>22 Nov</td>
-                        <td>
-                          <span className="st">Pending Review</span>
-                        </td>
-                        <td>
-                          <a className="btn s" onClick={() => navigateTo('submission')}>
-                            Review
-                          </a>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>
-                          <b>#1031 · Wayfinder</b>
-                          <small>Anonymous A-22</small>
-                        </td>
-                        <td>Weekly UI</td>
-                        <td>Prototype</td>
-                        <td>15 Nov</td>
-                        <td>22 Nov</td>
-                        <td>
-                          <span className="st up">Draft Saved</span>
-                        </td>
-                        <td>
-                          <a className="btn gh s" onClick={() => navigateTo('submission')}>
-                            Review
-                          </a>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>
-                          <b>#0987 · Bus Buddy</b>
-                          <small>Anonymous C-09</small>
-                        </td>
-                        <td>Local Bus App</td>
-                        <td>Prototype</td>
-                        <td>12 Oct</td>
-                        <td>15 Nov</td>
-                        <td>
-                          <span className="st g">Submitted</span>
-                        </td>
-                        <td>
-                          <a className="l" onClick={() => navigateTo('history')}>
-                            View
-                          </a>
-                        </td>
-                      </tr>
+                      {(submissions.length > 0
+                        ? submissions
+                        : [
+                            {
+                              id: 'SUB-1024',
+                              code: 'SUB-1024',
+                              title: 'Checkout flow',
+                              user: { name: 'Anonymous A-17' },
+                              challenge: { title: 'UI Redesign' },
+                              createdAt: '2026-11-14',
+                              publishedScore: null,
+                            },
+                            {
+                              id: 'SUB-1031',
+                              code: 'SUB-1031',
+                              title: 'Wayfinder travel dashboard',
+                              user: { name: 'Anonymous A-22' },
+                              challenge: { title: 'Weekly UI' },
+                              createdAt: '2026-11-15',
+                              publishedScore: null,
+                            },
+                            {
+                              id: 'SUB-0987',
+                              code: 'SUB-0987',
+                              title: 'Bus Buddy',
+                              user: { name: 'Anonymous C-09' },
+                              challenge: { title: 'Local Bus App' },
+                              createdAt: '2026-10-12',
+                              publishedScore: 88,
+                            },
+                          ]
+                      ).map((s) => {
+                        const sEval = evaluations.find((e) => e.submissionId === s.id);
+                        const isEval = sEval?.status === 'SUBMITTED' || s.publishedScore;
+                        const isDraft = sEval?.status === 'DRAFT_SAVED';
+                        const scoreVal = sEval?.totalScore || s.publishedScore;
+
+                        return (
+                          <tr key={s.id}>
+                            <td>
+                              <b>#{s.code} · {s.title}</b>
+                              <small>{s.user?.name || 'Anonymous Participant'}</small>
+                            </td>
+                            <td>{s.challenge?.title || s.hackathon?.title || 'UI Redesign'}</td>
+                            <td>
+                              <span className="st" style={{ fontSize: '11px' }}>
+                                {s.files && s.files.length > 0 ? `${s.files.length} file(s)` : 'Prototype + PDF'}
+                              </span>
+                            </td>
+                            <td>{s.createdAt ? new Date(s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '14 Nov'}</td>
+                            <td>
+                              <b style={{ color: isEval ? 'var(--sg)' : 'var(--mut)' }}>
+                                {scoreVal ? `${scoreVal}/100` : '—'}
+                              </b>
+                            </td>
+                            <td>
+                              <span className={`st ${isEval ? 'g' : isDraft ? 'up' : ''}`}>
+                                {isEval ? 'Submitted' : isDraft ? 'Draft Saved' : 'Pending Review'}
+                              </span>
+                            </td>
+                            <td>
+                              <a
+                                className={`btn s ${isEval ? 'gh' : ''}`}
+                                onClick={() => handleSelectSubmissionToReview(s)}
+                              >
+                                {isEval ? 'Review' : 'Evaluate'}
+                              </a>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1475,23 +1618,50 @@ export default function JudgePortalPage() {
               <section id="submission">
                 <div className="ph">
                   <div>
-                    <p className="lbl">UI Redesign Challenge · Version v2</p>
-                    <h1 style={{ margin: '6px 0' }}>#1024 · Checkout flow</h1>
-                    <p className="mut">Anonymous A-17 · Submitted 14 Nov · Assigned 12 Nov</p>
+                    <p className="lbl">
+                      {selectedSubmission?.challenge?.title || 'UI Redesign Challenge'} · Version {selectedSubmission?.version || 'v2'}
+                    </p>
+                    <h1 style={{ margin: '6px 0' }}>
+                      #{selectedSubmission?.code || '1024'} · {selectedSubmission?.title || 'Checkout flow'}
+                    </h1>
+                    <p className="mut">
+                      {selectedSubmission?.user?.name || 'Anonymous A-17'} · Submitted 14 Nov · Assigned for Evaluation
+                    </p>
                   </div>
-                  <span className="st">Pending Review</span>
+                  <span className={`st ${isEvaluationLocked ? 'g' : 'up'}`}>
+                    {isEvaluationLocked ? 'Submitted & Locked' : 'Pending Review'}
+                  </span>
                 </div>
 
                 <div className="split">
                   <div>
                     <div className="view">
-                      <span>Design preview · prototype.fig</span>
+                      <div style={{ textAlign: 'center', zIndex: 2, padding: '20px' }}>
+                        <div style={{ fontSize: '32px', marginBottom: '8px' }}>🎨</div>
+                        <h3 style={{ margin: '0 0 6px', color: '#fff' }}>
+                          {selectedSubmission?.title || 'Checkout flow'}
+                        </h3>
+                        <p style={{ color: 'var(--mut)', fontSize: '13px', margin: '0 0 14px' }}>
+                          Deliverable preview & uploaded assets
+                        </p>
+                        {selectedSubmission?.demoUrl && (
+                          <a
+                            href={selectedSubmission.demoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn s"
+                            style={{ display: 'inline-flex' }}
+                          >
+                            Open Live Demo ↗
+                          </a>
+                        )}
+                      </div>
                     </div>
                     <div className="ft">
                       <span className="on">Design file</span>
-                      <span>Images 4</span>
-                      <span>PDF</span>
-                      <span>Video</span>
+                      <span>Screenshots {selectedSubmission?.files?.length || 4}</span>
+                      <span>PDF Brief</span>
+                      <span>Video Demo</span>
                       <span>GitHub</span>
                       <span>Live demo</span>
                     </div>
@@ -1499,17 +1669,23 @@ export default function JudgePortalPage() {
 
                   <div>
                     <h2 style={{ marginBottom: '8px' }}>Description</h2>
-                    <p className="mut" style={{ marginBottom: '20px' }}>
-                      A three-step checkout with inline validation and clearer error recovery for regional payment methods.
+                    <p className="mut" style={{ marginBottom: '20px', lineHeight: 1.6 }}>
+                      {selectedSubmission?.detailedWriteup ||
+                        selectedSubmission?.shortDescription ||
+                        'A three-step checkout with inline validation and clearer error recovery for regional payment methods.'}
                     </p>
                     <div className="kv">
-                      <span>Submission ID</span>#1024
+                      <span>Submission ID</span>#{selectedSubmission?.code || '1024'}
                     </div>
                     <div className="kv">
-                      <span>Challenge</span>UI Redesign Challenge
+                      <span>Challenge</span>{selectedSubmission?.challenge?.title || 'UI Redesign Challenge'}
                     </div>
                     <div className="kv">
-                      <span>Version</span>v2 · 14 Nov
+                      <span>Version</span>{selectedSubmission?.version || 'v2'} · 14 Nov
+                    </div>
+                    <div className="kv">
+                      <span>Mark on Hundred</span>
+                      <b style={{ color: 'var(--sg)' }}>{totalScore} / 100</b>
                     </div>
 
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '22px' }}>
@@ -1530,25 +1706,80 @@ export default function JudgePortalPage() {
               <section id="rubric">
                 <div className="ph">
                   <div>
-                    <p className="lbl">Evaluation · UI Redesign Challenge</p>
-                    <h1 style={{ margin: '6px 0' }}>Submission #1024 · Checkout flow</h1>
+                    <p className="lbl">Evaluation · {selectedSubmission?.challenge?.title || 'UI Redesign Challenge'}</p>
+                    <h1 style={{ margin: '6px 0' }}>
+                      Submission #{selectedSubmission?.code || '1024'} · {selectedSubmission?.title || 'Checkout flow'}
+                    </h1>
                   </div>
-                  <span className="st">Pending Review</span>
+                  <span className={`st ${isEvaluationLocked ? 'g' : 'up'}`}>
+                    {isEvaluationLocked ? 'Submitted & Locked' : 'In Progress'}
+                  </span>
                 </div>
 
                 <div className="split">
                   <div>
-                    <div className="view" style={{ minHeight: '300px' }}>
-                      <span>Submission preview</span>
+                    <div className="view" style={{ minHeight: '260px' }}>
+                      <div style={{ textAlign: 'center', zIndex: 2 }}>
+                        <div style={{ fontSize: '32px', marginBottom: '8px' }}>📑</div>
+                        <span>Evaluating #{selectedSubmission?.code || '1024'}</span>
+                      </div>
                     </div>
-                    <div className="gl" style={{ padding: '14px', marginTop: '22px', color: '#c3cec8', fontSize: '13.5px' }}>
-                      Criteria and weights are set by the Admin and cannot be changed.
+
+                    {/* DIRECT MARK ON HUNDRED (Requirement 6) */}
+                    <div
+                      className="gl"
+                      style={{
+                        padding: '16px 18px',
+                        marginTop: '20px',
+                        background: 'rgba(29, 106, 70, 0.2)',
+                        border: '1px solid rgba(159, 203, 176, 0.35)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <div>
+                          <b style={{ fontSize: '15px', color: 'var(--sg)' }}>Mark on Hundred (0–100)</b>
+                          <small style={{ display: 'block', color: 'var(--mut)', fontSize: '12px' }}>
+                            Judges can score directly on hundred or adjust criteria.
+                          </small>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={directMarkOnHundred}
+                            disabled={isEvaluationLocked}
+                            onChange={(e) => handleDirectMarkChange(Number(e.target.value))}
+                            style={{
+                              width: '64px',
+                              textAlign: 'center',
+                              padding: '8px 0',
+                              borderRadius: '8px',
+                              background: '#050806',
+                              border: '1px solid var(--sg)',
+                              color: 'var(--sg)',
+                              fontWeight: 700,
+                              fontSize: '18px',
+                            }}
+                          />
+                          <span style={{ color: 'var(--mut)', fontWeight: 600 }}>/ 100</span>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={directMarkOnHundred}
+                        disabled={isEvaluationLocked}
+                        onChange={(e) => handleDirectMarkChange(Number(e.target.value))}
+                        style={{ width: '100%', accentColor: 'var(--sg)', cursor: isEvaluationLocked ? 'not-allowed' : 'pointer' }}
+                      />
                     </div>
                   </div>
 
                   <div>
                     <div className="sh" style={{ marginTop: 0 }}>
-                      <h2>Scoring</h2>
+                      <h2>Rubric Criteria Breakdown</h2>
                       <span className="mut">Total possible 100</span>
                     </div>
 
@@ -1562,14 +1793,22 @@ export default function JudgePortalPage() {
                           value={scores.visual}
                           min={0}
                           max={25}
-                          onChange={(e) =>
-                            setScores({ ...scores, visual: Math.min(25, Number(e.target.value) || 0) })
-                          }
+                          disabled={isEvaluationLocked}
+                          onChange={(e) => handleCriterionChange('visual', Number(e.target.value), 25)}
                         />
                         / 25
                       </div>
                       <p>Hierarchy, consistency and polish.</p>
                     </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={25}
+                      value={scores.visual}
+                      disabled={isEvaluationLocked}
+                      onChange={(e) => handleCriterionChange('visual', Number(e.target.value), 25)}
+                      style={{ width: '100%', accentColor: 'var(--sg)', margin: '4px 0 10px' }}
+                    />
 
                     <div className="cr">
                       <div>
@@ -1581,14 +1820,22 @@ export default function JudgePortalPage() {
                           value={scores.ux}
                           min={0}
                           max={25}
-                          onChange={(e) =>
-                            setScores({ ...scores, ux: Math.min(25, Number(e.target.value) || 0) })
-                          }
+                          disabled={isEvaluationLocked}
+                          onChange={(e) => handleCriterionChange('ux', Number(e.target.value), 25)}
                         />
                         / 25
                       </div>
                       <p>Clarity of flows and decisions.</p>
                     </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={25}
+                      value={scores.ux}
+                      disabled={isEvaluationLocked}
+                      onChange={(e) => handleCriterionChange('ux', Number(e.target.value), 25)}
+                      style={{ width: '100%', accentColor: 'var(--sg)', margin: '4px 0 10px' }}
+                    />
 
                     <div className="cr">
                       <div>
@@ -1600,14 +1847,22 @@ export default function JudgePortalPage() {
                           value={scores.creativity}
                           min={0}
                           max={20}
-                          onChange={(e) =>
-                            setScores({ ...scores, creativity: Math.min(20, Number(e.target.value) || 0) })
-                          }
+                          disabled={isEvaluationLocked}
+                          onChange={(e) => handleCriterionChange('creativity', Number(e.target.value), 20)}
                         />
                         / 20
                       </div>
                       <p>Originality of the approach.</p>
                     </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={20}
+                      value={scores.creativity}
+                      disabled={isEvaluationLocked}
+                      onChange={(e) => handleCriterionChange('creativity', Number(e.target.value), 20)}
+                      style={{ width: '100%', accentColor: 'var(--sg)', margin: '4px 0 10px' }}
+                    />
 
                     <div className="cr">
                       <div>
@@ -1619,14 +1874,22 @@ export default function JudgePortalPage() {
                           value={scores.technical}
                           min={0}
                           max={20}
-                          onChange={(e) =>
-                            setScores({ ...scores, technical: Math.min(20, Number(e.target.value) || 0) })
-                          }
+                          disabled={isEvaluationLocked}
+                          onChange={(e) => handleCriterionChange('technical', Number(e.target.value), 20)}
                         />
                         / 20
                       </div>
                       <p>Quality and feasibility.</p>
                     </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={20}
+                      value={scores.technical}
+                      disabled={isEvaluationLocked}
+                      onChange={(e) => handleCriterionChange('technical', Number(e.target.value), 20)}
+                      style={{ width: '100%', accentColor: 'var(--sg)', margin: '4px 0 10px' }}
+                    />
 
                     <div className="cr">
                       <div>
@@ -1638,18 +1901,26 @@ export default function JudgePortalPage() {
                           value={scores.presentation}
                           min={0}
                           max={10}
-                          onChange={(e) =>
-                            setScores({ ...scores, presentation: Math.min(10, Number(e.target.value) || 0) })
-                          }
+                          disabled={isEvaluationLocked}
+                          onChange={(e) => handleCriterionChange('presentation', Number(e.target.value), 10)}
                         />
                         / 10
                       </div>
                       <p>Storytelling and documentation.</p>
                     </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={10}
+                      value={scores.presentation}
+                      disabled={isEvaluationLocked}
+                      onChange={(e) => handleCriterionChange('presentation', Number(e.target.value), 10)}
+                      style={{ width: '100%', accentColor: 'var(--sg)', margin: '4px 0 10px' }}
+                    />
 
                     <div className="tot">
                       <div>
-                        <p className="lbl">Total score</p>
+                        <p className="lbl">Total score on hundred</p>
                         <b>
                           {totalScore}
                           <small> / 100</small>
@@ -1734,30 +2005,6 @@ export default function JudgePortalPage() {
                   </div>
 
                   <aside style={{ display: 'grid', gap: '26px' }}>
-                    {showConfirmModal && (
-                      <div className="gl dlg">
-                        <p className="lbl">Confirmation dialog</p>
-                        <h3>Submit final evaluation?</h3>
-                        <div className="kv">
-                          <span>Submission</span>#1024
-                        </div>
-                        <div className="kv">
-                          <span>Total score</span>
-                          <b>{totalScore} / 100</b>
-                        </div>
-                        <p className="mut" style={{ margin: '12px 0 16px', fontSize: '13px' }}>
-                          Submitting locks this evaluation. Only an Admin can reopen it.
-                        </p>
-                        <div style={{ display: 'flex', gap: '10px' }}>
-                          <button className="btn gh s" onClick={() => setShowConfirmModal(false)}>
-                            Cancel
-                          </button>
-                          <button className="btn s" onClick={handleFinalSubmit}>
-                            Confirm and submit
-                          </button>
-                        </div>
-                      </div>
-                    )}
 
                     <div>
                       <p className="lbl" style={{ marginBottom: '10px' }}>
@@ -2040,6 +2287,53 @@ export default function JudgePortalPage() {
           </main>
         </div>
       </div>
+
+      {/* Centered Modal Card for Evaluation Confirmation */}
+      {showConfirmModal && (
+        <div className="modal-overlay" onClick={() => setShowConfirmModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2>Submit Final Evaluation?</h2>
+              </div>
+              <button
+                className="modal-close-btn"
+                onClick={() => setShowConfirmModal(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'grid', gap: '16px' }}>
+              <p className="mut" style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5 }}>
+                Submitting locks this evaluation into the platform registry. Once locked, only an Administrator can reopen it for modification.
+              </p>
+              <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '14px 16px' }}>
+                <div className="kv" style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                  <span>Submission</span>
+                  <b>#{selectedSubmission?.code || '1024'} · {selectedSubmission?.title || 'Checkout flow'}</b>
+                </div>
+                <div className="kv" style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                  <span>Challenge</span>
+                  <span>{selectedSubmission?.challenge?.title || 'UI Redesign Challenge'}</span>
+                </div>
+                <div className="kv" style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', alignItems: 'center' }}>
+                  <span>Total Evaluated Score</span>
+                  <b style={{ color: '#34f5c5', fontSize: '18px' }}>{totalScore} / 100</b>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                <button className="btn gh" onClick={() => setShowConfirmModal(false)}>
+                  Cancel
+                </button>
+                <button className="btn" onClick={handleFinalSubmit} style={{ minWidth: '160px', justifyContent: 'center' }}>
+                  Confirm and submit ✓
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
