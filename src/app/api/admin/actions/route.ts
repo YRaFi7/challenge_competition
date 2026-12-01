@@ -8,6 +8,8 @@ import {
   getFinalEvaluationScore,
 } from '@/lib/voting';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const user = await getSessionUser();

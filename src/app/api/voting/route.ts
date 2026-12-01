@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { getVerifiedVoteCountMap } from '@/lib/voting';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const sessionUser = await getSessionUser();

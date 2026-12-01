@@ -7,6 +7,8 @@ import {
   isTeamNomination,
 } from '@/lib/voting';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     // 1. Fetch official published winners
