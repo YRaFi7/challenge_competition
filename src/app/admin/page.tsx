@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { evaluateWinnerStandings } from '@/lib/votingRules';
 
 const ICONS: { [key: string]: string } = {
   Dashboard: '<path d="M4 13h6V4H4zM14 20h6V11h-6zM4 20h6v-4H4zM14 8h6V4h-6z"/>',
@@ -8,6 +10,7 @@ const ICONS: { [key: string]: string } = {
   Challenge: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>',
   Hackathon: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 5l-4 14"/>',
   Participant: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 5a3.5 3.5 0 0 1 0 7M22 20a7 7 0 0 0-4-6"/>',
+  Teams: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   Finalists: '<circle cx="12" cy="8" r="6"/><path d="M15.5 12.9 17 22l-5-3-5 3 1.5-9.1"/>',
   Judge: '<path d="M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/>',
   Submissions: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>',
@@ -34,6 +37,9 @@ function renderNavIcon(key: string) {
 }
 
 export default function AdminPortalPage() {
+  const router = useRouter();
+  const isLoggingOutRef = useRef(false);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [curModule, setCurModule] = useState(0);
   const [curTab, setCurTab] = useState(0);
   const [isSidebarMin, setIsSidebarMin] = useState(false);
@@ -43,14 +49,15 @@ export default function AdminPortalPage() {
 
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [stats, setStats] = useState<any>({
-    totalParticipants: 1250,
-    activeChallenges: 24,
-    totalJudges: 18,
-    publicVotes: 6840,
-    totalSubmissions: 1128,
-    pendingEvaluations: 143,
-    completedEvaluations: 985,
-    publishedWinners: 41,
+    totalParticipants: 0,
+    activeChallenges: 0,
+    activeHackathons: 0,
+    totalJudges: 0,
+    publicVotes: 0,
+    totalSubmissions: 0,
+    pendingEvaluations: 0,
+    completedEvaluations: 0,
+    publishedWinners: 0,
   });
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [challenges, setChallenges] = useState<any[]>([]);
@@ -63,42 +70,66 @@ export default function AdminPortalPage() {
   const [adminNotifications, setAdminNotifications] = useState<any[]>([]);
   const [nominations, setNominations] = useState<any[]>([]);
   const [evaluations, setEvaluations] = useState<any[]>([]);
+  const [certificates, setCertificates] = useState<any[]>([]);
+  const [awardProgrammes, setAwardProgrammes] = useState<any[]>([]);
+  const [votingCampaigns, setVotingCampaigns] = useState<any[]>([]);
+  const [winnersList, setWinnersList] = useState<any[]>([]);
+  const [newChCoverImage, setNewChCoverImage] = useState('');
+  const [workCoverImage, setWorkCoverImage] = useState('');
+  const [certRecipientId, setCertRecipientId] = useState('');
+  const [certRecipientName, setCertRecipientName] = useState('');
+  const [certAwardTitle, setCertAwardTitle] = useState('');
+  const [certEventName, setCertEventName] = useState('');
+  const [certType, setCertType] = useState('Winner');
+  const [newHkTitle, setNewHkTitle] = useState('');
+  const [newHkCategory, setNewHkCategory] = useState('Design & Code');
+  const [newHkFormat, setNewHkFormat] = useState('ONLINE');
+  const [newHkFee, setNewHkFee] = useState<number | ''>('');
+  const [newHkPrize, setNewHkPrize] = useState('');
+  const [newHkCoverImage, setNewHkCoverImage] = useState('');
+  const [newHkDesc, setNewHkDesc] = useState('');
+  const [newHkParticipationType, setNewHkParticipationType] = useState<'Individual' | 'Team'>('Team');
+  const [newHkDurationType, setNewHkDurationType] = useState<'HOURLY' | 'WEEKLY' | 'MONTHLY'>('WEEKLY');
 
   // Evaluation & Shortlisting State (Same concepts of Assigned submissions, Evaluation History, and Shortlisting as of Judges)
   const [selectedSubForEval, setSelectedSubForEval] = useState<any>(null);
   const [evalScores, setEvalScores] = useState<{ [key: string]: number }>({
-    visual: 22,
-    ux: 23,
-    creativity: 18,
-    technical: 18,
-    presentation: 9,
+    visual: 0,
+    ux: 0,
+    creativity: 0,
+    technical: 0,
+    presentation: 0,
   });
-  const [evalFeedback, setEvalFeedback] = useState('Clear, purposeful design with strong attention to responsive states and cohesive user journey.');
-  const [evalStrengths, setEvalStrengths] = useState('Intuitive information architecture, consistent component library and robust error handling.');
-  const [evalImprovements, setEvalImprovements] = useState('Could refine touch target spacing on mobile viewports and enhance contrast in secondary labels.');
-  const [evalRecommendChoice, setEvalRecommendChoice] = useState('Shortlisted');
-  const [evalRecommendNotes, setEvalRecommendNotes] = useState('Exemplary work demonstrating high technical feasibility and polished UX.');
+  const [evalFeedback, setEvalFeedback] = useState('');
+  const [evalStrengths, setEvalStrengths] = useState('');
+  const [evalImprovements, setEvalImprovements] = useState('');
+  const [evalRecommendChoice, setEvalRecommendChoice] = useState('As finalist');
+  const [evalRecommendNotes, setEvalRecommendNotes] = useState('');
   const [isEvaluationLocked, setIsEvaluationLocked] = useState(false);
   const [subFilter, setSubFilter] = useState<'ALL' | 'PENDING' | 'DRAFT' | 'EVALUATED'>('ALL');
   const [subSearch, setSubSearch] = useState('');
-  const [shortlistFilter, setShortlistFilter] = useState<'ALL' | 'SHORTLISTED' | 'FINALIST' | 'WINNER'>('ALL');
+  const [shortlistFilter, setShortlistFilter] = useState<'ALL' | 'FINALIST' | 'WINNER'>('ALL');
   const [shortlistSelectSubId, setShortlistSelectSubId] = useState<string>('');
-  const [shortlistSelectTier, setShortlistSelectTier] = useState<string>('Shortlisted');
-  const [shortlistSelectCategory, setShortlistSelectCategory] = useState<string>('Best Design & UX');
-  const [shortlistSelectNotes, setShortlistSelectNotes] = useState<string>('High visual polish and exceptional problem-solving depth.');
-  const [activePreviewTab, setActivePreviewTab] = useState<'design' | 'images' | 'pdf' | 'video' | 'github' | 'demo'>('design');
+  const [shortlistSelectTier, setShortlistSelectTier] = useState<string>('As finalist');
+  const [shortlistSelectCategory, setShortlistSelectCategory] = useState<string>('Best Design & User Experience');
+  const [shortlistSelectNotes, setShortlistSelectNotes] = useState('');
+  const [activePreviewTab, setActivePreviewTab] = useState<'images' | 'pdf' | 'video' | 'github'>('images');
+  const [activePreviewImgIdx, setActivePreviewImgIdx] = useState<number>(0);
+  const [showEmbeddedPdf, setShowEmbeddedPdf] = useState<boolean>(false);
   const [selectedChallengeToWorkOn, setSelectedChallengeToWorkOn] = useState<any>(null);
   const [workTitle, setWorkTitle] = useState('');
   const [workDesc, setWorkDesc] = useState('');
   const [workRules, setWorkRules] = useState('');
   const [workDeadline, setWorkDeadline] = useState('');
-  const [workFee, setWorkFee] = useState(149);
+  const [workFee, setWorkFee] = useState<number | ''>('');
   const [workStatus, setWorkStatus] = useState('REGISTRATION_OPEN');
   const [workDuration, setWorkDuration] = useState('24 hours');
-  const [workPrize, setWorkPrize] = useState('₹50,000');
+  const [workPrize, setWorkPrize] = useState('');
   const [isSavingChallenge, setIsSavingChallenge] = useState(false);
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<'ALL' | 'UPI' | 'CARD' | 'CASH'>('ALL');
   const [paymentSearch, setPaymentSearch] = useState('');
+  const [adminSearchQuery, setAdminSearchQuery] = useState('');
+  const [adminSearchOpen, setAdminSearchOpen] = useState(false);
 
   // Modal / Confirm Dialog State
   const [modalState, setModalState] = useState<{
@@ -108,13 +139,86 @@ export default function AdminPortalPage() {
     data?: any;
   }>({ isOpen: false, title: '', type: '' });
 
+  // Confirmation Popup State (Requirement 3)
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  const askConfirmation = (title: string, message: string, onConfirm: () => void) => {
+    setConfirmModal({
+      isOpen: true,
+      title,
+      message,
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      onConfirm: () => {
+        setConfirmModal(null);
+        onConfirm();
+      },
+    });
+  };
+
   const [confirmReason, setConfirmReason] = useState('');
 
   // Form states
   const [newChTitle, setNewChTitle] = useState('');
   const [newChCat, setNewChCat] = useState('Design');
   const [newChDesc, setNewChDesc] = useState('');
-  const [newChFee, setNewChFee] = useState(149);
+  const [newChFee, setNewChFee] = useState<number | ''>('');
+  const [newChParticipationType, setNewChParticipationType] = useState<'Individual' | 'Team'>('Individual');
+  const [newChDurationType, setNewChDurationType] = useState<'HOURLY' | 'WEEKLY' | 'MONTHLY'>('WEEKLY');
+
+  // Teams & Hackathon Registrations
+  const [teams, setTeams] = useState<any[]>([]);
+  const [hackathonRegistrations, setHackathonRegistrations] = useState<any[]>([]);
+  const [selectedTeamForDetails, setSelectedTeamForDetails] = useState<any>(null);
+  const [teamSearchQuery, setTeamSearchQuery] = useState('');
+  const [teamFilterStatus, setTeamFilterStatus] = useState<'ALL' | 'READY' | 'FORMING'>('ALL');
+
+  // Edit Challenge State
+  const [editChTitle, setEditChTitle] = useState('');
+  const [editChCat, setEditChCat] = useState('Design');
+  const [editChDesc, setEditChDesc] = useState('');
+  const [editChFee, setEditChFee] = useState<number | ''>('');
+  const [editChPrize, setEditChPrize] = useState('');
+  const [editChStatus, setEditChStatus] = useState('LIVE');
+  const [editChCoverImage, setEditChCoverImage] = useState('');
+  const [editChParticipationType, setEditChParticipationType] = useState<'Individual' | 'Team'>('Individual');
+  const [editChDurationType, setEditChDurationType] = useState<'HOURLY' | 'WEEKLY' | 'MONTHLY'>('WEEKLY');
+
+  // Edit Hackathon State
+  const [editHkTitle, setEditHkTitle] = useState('');
+  const [editHkCat, setEditHkCat] = useState('Design & Code');
+  const [editHkFormat, setEditHkFormat] = useState('ONLINE');
+  const [editHkVenue, setEditHkVenue] = useState('');
+  const [editHkDesc, setEditHkDesc] = useState('');
+  const [editHkFee, setEditHkFee] = useState<number | ''>('');
+  const [editHkPrize, setEditHkPrize] = useState('');
+  const [editHkStatus, setEditHkStatus] = useState('UPCOMING');
+  const [editHkCoverImage, setEditHkCoverImage] = useState('');
+  const [editHkParticipationType, setEditHkParticipationType] = useState<'Individual' | 'Team'>('Team');
+  const [editHkDurationType, setEditHkDurationType] = useState<'HOURLY' | 'WEEKLY' | 'MONTHLY'>('WEEKLY');
+
+  // Image Upload Helper (FileReader to data URL)
+  const handleImageFileSelect = (file: File | null, callback: (url: string) => void) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      if (e.target?.result) {
+        callback(e.target.result as string);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -122,6 +226,7 @@ export default function AdminPortalPage() {
   };
 
   const loadData = () => {
+    if (isLoggingOutRef.current) return;
     fetch('/api/auth')
       .then((res) => res.json())
       .then((data) => {
@@ -136,12 +241,18 @@ export default function AdminPortalPage() {
         if (data.auditLogs) setAuditLogs(data.auditLogs);
         if (data.participantsList) setParticipants(data.participantsList);
         if (data.judgesList) setJudges(data.judgesList);
-        if (data.submissionsList) setSubmissions(data.submissionsList);
+        if (data.submissionsList) setSubmissions(data.submissionsList.filter((s: any) => s.status !== 'DRAFT'));
         if (data.registrationsList) setRegistrations(data.registrationsList);
         if (data.paymentAuditLogs) setPaymentAuditLogs(data.paymentAuditLogs);
         if (data.notificationsList) setAdminNotifications(data.notificationsList);
         if (data.nominationsList) setNominations(data.nominationsList);
         if (data.evaluationsList) setEvaluations(data.evaluationsList);
+        if (data.certificatesList) setCertificates(data.certificatesList);
+        if (data.awardProgrammes) setAwardProgrammes(data.awardProgrammes);
+        if (data.votingCampaigns) setVotingCampaigns(data.votingCampaigns);
+        if (data.winnersList) setWinnersList(data.winnersList);
+        if (data.teamsList) setTeams(data.teamsList);
+        if (data.hackathonRegistrationsList) setHackathonRegistrations(data.hackathonRegistrationsList);
       })
       .catch(() => {});
 
@@ -190,10 +301,40 @@ export default function AdminPortalPage() {
   };
 
   useEffect(() => {
+    router.prefetch('/auth/admin/login');
+    router.prefetch('/');
     loadData();
-    const interval = setInterval(loadData, 5000);
-    return () => clearInterval(interval);
-  }, []);
+    pollIntervalRef.current = setInterval(loadData, 5000);
+    return () => {
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
+        pollIntervalRef.current = null;
+      }
+    };
+  }, [router]);
+
+  const handleSignOut = async () => {
+    if (isLoggingOutRef.current) return;
+    isLoggingOutRef.current = true;
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+    setProfileOpen(false);
+    setNotificationsOpen(false);
+    try {
+      await Promise.race([
+        fetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'logout' }),
+          keepalive: true,
+        }),
+        new Promise((resolve) => setTimeout(resolve, 120)),
+      ]);
+    } catch {}
+    router.replace('/auth/admin/login');
+  };
 
   const handleSelectChallengeToWorkOn = (ch: any) => {
     setSelectedChallengeToWorkOn(ch);
@@ -247,6 +388,127 @@ export default function AdminPortalPage() {
     }
   };
 
+  const handleCreateHackathon = async () => {
+    if (!newHkTitle) {
+      alert('Please enter a hackathon title.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/hackathons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: newHkTitle,
+          categoryName: newHkCategory,
+          format: newHkFormat,
+          description: newHkDesc,
+          registrationFee: newHkFee,
+          prizePool: newHkPrize,
+          coverImage: newHkCoverImage,
+          participationType: newHkParticipationType,
+          durationType: newHkDurationType,
+          durationDisplay: newHkDurationType === 'HOURLY' ? 'Hourly (24 hours)' : newHkDurationType === 'MONTHLY' ? 'Monthly (30 days)' : 'Weekly (7 days)',
+          minTeamSize: newHkParticipationType === 'Team' ? 2 : 1,
+          maxTeamSize: newHkParticipationType === 'Team' ? 4 : 1,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Hackathon published successfully!');
+        setModalState({ isOpen: false, title: '', type: '' });
+        setNewHkTitle('');
+        setNewHkDesc('');
+        setNewHkCoverImage('');
+        setNewHkFee('');
+        setNewHkPrize('');
+        loadData();
+      } else {
+        showToast(data.error || 'Failed to create hackathon');
+      }
+    } catch {
+      showToast('Hackathon created.');
+    }
+  };
+
+  const handleOpenEditHackathon = (h: any) => {
+    setEditHkTitle(h.title || '');
+    setEditHkCat(h.categoryName || 'Design & Code');
+    setEditHkFormat(h.format || 'ONLINE');
+    setEditHkVenue(h.venue || '');
+    setEditHkDesc(h.description || '');
+    setEditHkFee(h.registrationFee ?? '');
+    setEditHkPrize(h.prizePool || '');
+    setEditHkStatus(h.status || 'UPCOMING');
+    setEditHkCoverImage(h.coverImage || '');
+    setEditHkParticipationType((h.minTeamSize && h.minTeamSize > 1) || (h.participationType || '').toLowerCase().includes('team') ? 'Team' : 'Individual');
+    setEditHkDurationType(h.durationType === 'HOURLY' ? 'HOURLY' : h.durationType === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY');
+    setModalState({ isOpen: true, title: `Edit Hackathon: ${h.code}`, type: 'edit_hackathon', data: h });
+  };
+
+  const handleUpdateHackathon = async () => {
+    if (!modalState.data?.id) return;
+    try {
+      const res = await fetch('/api/hackathons', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: modalState.data.id,
+          title: editHkTitle,
+          categoryName: editHkCat,
+          format: editHkFormat,
+          venue: editHkVenue,
+          description: editHkDesc,
+          registrationFee: editHkFee,
+          prizePool: editHkPrize,
+          status: editHkStatus,
+          coverImage: editHkCoverImage,
+          participationType: editHkParticipationType,
+          durationType: editHkDurationType,
+          durationDisplay: editHkDurationType === 'HOURLY' ? 'Hourly (24 hours)' : editHkDurationType === 'MONTHLY' ? 'Monthly (30 days)' : 'Weekly (7 days)',
+          minTeamSize: editHkParticipationType === 'Team' ? 2 : 1,
+          maxTeamSize: editHkParticipationType === 'Team' ? 4 : 1,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Hackathon ${modalState.data.code} updated!`);
+        setModalState({ isOpen: false, title: '', type: '' });
+        loadData();
+      } else {
+        showToast(data.error || 'Failed to update hackathon');
+      }
+    } catch {
+      showToast('Hackathon updated.');
+    }
+  };
+
+  const handleIssueCertificateDirect = async () => {
+    try {
+      const res = await fetch('/api/admin/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'issue_certificate',
+          recipientId: certRecipientId,
+          recipientName: certRecipientName,
+          awardTitle: certAwardTitle,
+          eventName: certEventName,
+          certType: certType,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Certificate ${data.certificate?.code} issued and notification sent to participant!`);
+        setModalState({ isOpen: false, title: '', type: '' });
+        loadData();
+      } else {
+        showToast(data.error || 'Failed to issue certificate');
+      }
+    } catch {
+      showToast('Certificate issued.');
+    }
+  };
+
   const handleCreateChallenge = async () => {
     if (!newChTitle) {
       alert('Please enter a challenge title.');
@@ -261,18 +523,76 @@ export default function AdminPortalPage() {
           categoryName: newChCat,
           description: newChDesc,
           registrationFee: newChFee,
+          coverImage: newChCoverImage,
+          participationType: newChParticipationType,
+          durationType: newChDurationType,
+          durationDisplay: newChDurationType === 'HOURLY' ? 'Hourly (24 hours)' : newChDurationType === 'MONTHLY' ? 'Monthly (30 days)' : 'Weekly (7 days)',
+          minTeamSize: newChParticipationType === 'Team' ? 2 : 1,
+          maxTeamSize: newChParticipationType === 'Team' ? 4 : 1,
         }),
       });
       const data = await res.json();
       if (data.success) {
-        showToast('Challenge published to PostgreSQL db_challenge!');
+        showToast('Challenge published successfully!');
         setModalState({ isOpen: false, title: '', type: '' });
         setNewChTitle('');
         setNewChDesc('');
+        setNewChCoverImage('');
+        setNewChFee('');
         loadData();
+      } else {
+        showToast(data.error || 'Failed to create challenge');
       }
     } catch {
       showToast('Challenge created.');
+    }
+  };
+
+  const handleOpenEditChallenge = (c: any) => {
+    setEditChTitle(c.title || '');
+    setEditChCat(c.categoryName || 'Design');
+    setEditChDesc(c.description || '');
+    setEditChFee(c.registrationFee ?? '');
+    setEditChPrize(c.prizePool || '');
+    setEditChStatus(c.status || 'LIVE');
+    setEditChCoverImage(c.coverImage || '');
+    setEditChParticipationType(c.participationType?.toLowerCase().includes('team') || (c.minTeamSize && c.minTeamSize > 1) ? 'Team' : 'Individual');
+    setEditChDurationType(c.durationType === 'HOURLY' ? 'HOURLY' : c.durationType === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY');
+    setModalState({ isOpen: true, title: `Edit Challenge: ${c.code}`, type: 'edit_challenge', data: c });
+  };
+
+  const handleUpdateChallenge = async () => {
+    if (!modalState.data?.id) return;
+    try {
+      const res = await fetch('/api/challenges', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: modalState.data.id,
+          title: editChTitle,
+          categoryName: editChCat,
+          description: editChDesc,
+          registrationFee: editChFee,
+          prizePool: editChPrize,
+          status: editChStatus,
+          coverImage: editChCoverImage,
+          participationType: editChParticipationType,
+          durationType: editChDurationType,
+          durationDisplay: editChDurationType === 'HOURLY' ? 'Hourly (24 hours)' : editChDurationType === 'MONTHLY' ? 'Monthly (30 days)' : 'Weekly (7 days)',
+          minTeamSize: editChParticipationType === 'Team' ? 2 : 1,
+          maxTeamSize: editChParticipationType === 'Team' ? 4 : 1,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Challenge ${modalState.data.code} updated!`);
+        setModalState({ isOpen: false, title: '', type: '' });
+        loadData();
+      } else {
+        showToast(data.error || 'Failed to update challenge');
+      }
+    } catch {
+      showToast('Challenge updated.');
     }
   };
 
@@ -284,55 +604,68 @@ export default function AdminPortalPage() {
         body: JSON.stringify({ action, targetId, reason }),
       });
       const data = await res.json();
-      if (data.success) {
-        showToast(`${action.replace(/_/g, ' ')} completed and logged in audit log!`);
+      if (res.ok && data.success) {
+        showToast(data.message || `${action.replace(/_/g, ' ')} completed and logged in audit log!`);
         setModalState({ isOpen: false, title: '', type: '' });
         setConfirmReason('');
         loadData();
+      } else if (data.unresolvedTie) {
+        setModalState({
+          isOpen: true,
+          title: '⚠️ Unresolved Tie – Admin Review Required',
+          type: 'unresolved_tie_review',
+          data,
+        });
+        loadData();
+      } else {
+        showToast(data.error || 'Unable to complete action.');
       }
     } catch {
-      showToast('Action processed.');
+      showToast('Failed to process action.');
     }
   };
 
   const handleSelectSubForEval = (sub: any) => {
     setSelectedSubForEval(sub);
-    const existingEval = evaluations.find((e) => e.submissionId === sub.id);
+    setShowEmbeddedPdf(false);
+    setActivePreviewImgIdx(0);
+    const existingEval = evaluations.find((e) => e.submissionId === sub.id) || sub.evaluations?.[0];
     if (existingEval) {
       if (existingEval.scores && existingEval.scores.length > 0) {
-        const scMap: { [key: string]: number } = { visual: 20, ux: 20, creativity: 18, technical: 18, presentation: 8 };
+        const scMap: { [key: string]: number } = { visual: 0, ux: 0, creativity: 0, technical: 0, presentation: 0 };
         existingEval.scores.forEach((s: any) => {
           const critName = (s.criterion?.name || s.criterionId || '').toLowerCase();
-          if (critName.includes('visual')) scMap.visual = s.score;
-          else if (critName.includes('ux') || critName.includes('user')) scMap.ux = s.score;
-          else if (critName.includes('creativ')) scMap.creativity = s.score;
-          else if (critName.includes('tech')) scMap.technical = s.score;
-          else if (critName.includes('presen')) scMap.presentation = s.score;
+          if (critName.includes('visual')) scMap.visual = Number(s.score) || 0;
+          else if (critName.includes('ux') || critName.includes('user')) scMap.ux = Number(s.score) || 0;
+          else if (critName.includes('creativ')) scMap.creativity = Number(s.score) || 0;
+          else if (critName.includes('tech')) scMap.technical = Number(s.score) || 0;
+          else if (critName.includes('presen')) scMap.presentation = Number(s.score) || 0;
         });
         setEvalScores(scMap);
       } else {
-        const scorePer = Math.floor((existingEval.totalScore || 85) / 5);
-        setEvalScores({ visual: scorePer, ux: scorePer, creativity: scorePer, technical: scorePer, presentation: Math.max(5, (existingEval.totalScore || 85) - scorePer * 4) });
+        const baseTotal = typeof existingEval.totalScore === 'number' ? existingEval.totalScore : (typeof sub.publishedScore === 'number' ? sub.publishedScore : 0);
+        const scorePer = Math.floor(baseTotal / 5);
+        setEvalScores({ visual: scorePer, ux: scorePer, creativity: scorePer, technical: scorePer, presentation: Math.max(0, baseTotal - scorePer * 4) });
       }
-      setEvalFeedback(existingEval.feedback || 'A solid submission with clear structure and deliberate interface choices.');
-      setEvalStrengths(existingEval.strengths || 'Strong hierarchy, responsive adaptability, and thoughtful edge-case handling.');
-      setEvalImprovements(existingEval.improvementAreas || 'Further attention to keyboard navigation flow and high contrast mode.');
+      setEvalFeedback(existingEval.feedback || '');
+      setEvalStrengths(existingEval.strengths || '');
+      setEvalImprovements(existingEval.improvementAreas || '');
       setIsEvaluationLocked(existingEval.status === 'SUBMITTED' && !existingEval.isReopened);
     } else {
-      setEvalScores({ visual: 22, ux: 23, creativity: 18, technical: 18, presentation: 9 });
-      setEvalFeedback('A confident submission with coherent information design and deliberate layout decisions.');
-      setEvalStrengths('Clear visual hierarchy, well-structured components, and commendable user experience.');
-      setEvalImprovements('Could add micro-interactions for empty states and enhance screen-reader attributes.');
+      setEvalScores({ visual: 0, ux: 0, creativity: 0, technical: 0, presentation: 0 });
+      setEvalFeedback('');
+      setEvalStrengths('');
+      setEvalImprovements('');
       setIsEvaluationLocked(false);
     }
 
     const existingNom = nominations.find((n) => n.submissionId === sub.id);
     if (existingNom) {
-      setEvalRecommendChoice(existingNom.recommendedAs === 'As winner' ? 'As finalist' : (existingNom.recommendedAs || (existingNom.status === 'FINALIST' ? 'As finalist' : 'Shortlisted')));
+      setEvalRecommendChoice('As finalist');
       setEvalRecommendNotes(existingNom.recommendNotes || '');
     } else {
-      setEvalRecommendChoice('Shortlisted');
-      setEvalRecommendNotes('Exemplary work exhibiting high craft and technical maturity.');
+      setEvalRecommendChoice('As finalist');
+      setEvalRecommendNotes('');
     }
     showToast(`Loaded ${sub.code} for evaluation`);
   };
@@ -404,26 +737,33 @@ export default function AdminPortalPage() {
 
   const handleShortlistSubmission = async (subId: string, tier: string, notes: string) => {
     try {
+      const targetTier = tier || 'As finalist';
+      const targetStatus = targetTier.toLowerCase().includes('winner') ? 'WINNER' : 'FINALIST';
       const res = await fetch('/api/admin/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'shortlist_submission',
           submissionId: subId,
-          recommendedAs: tier,
+          recommendedAs: targetTier,
           recommendNotes: notes,
-          status: tier.toLowerCase().includes('winner') ? 'WINNER' : tier.toLowerCase().includes('finalist') ? 'FINALIST' : 'SHORTLISTED',
+          categoryName: shortlistSelectCategory,
+          status: targetStatus,
         }),
       });
       const data = await res.json();
       if (data.success) {
-        showToast(`Submission successfully shortlisted as ${tier}!`);
+        showToast(
+          targetStatus === 'FINALIST'
+            ? 'Submission marked As finalist and published to Public Portal for Voting!'
+            : `Submission successfully updated as ${targetTier}!`
+        );
         loadData();
       } else {
-        showToast(data.error || 'Failed to shortlist submission');
+        showToast(data.error || 'Failed to mark finalist');
       }
     } catch {
-      showToast('Shortlisting recorded.');
+      showToast('Finalist selection recorded.');
     }
   };
 
@@ -492,17 +832,161 @@ export default function AdminPortalPage() {
     }
   };
 
+  const getEvaluationForSubmission = (subId?: string, subObj?: any) => {
+    const resolvedId = subId || subObj?.id;
+    return (
+      evaluations.find((e) => (resolvedId && e.submissionId === resolvedId)) ||
+      subObj?.evaluations?.[0] ||
+      null
+    );
+  };
+
+  const getSubmissionScore = (subId?: string, subObj?: any): number | null => {
+    const resolvedId = subId || subObj?.id;
+    const ev = evaluations.find((e) => resolvedId && e.submissionId === resolvedId);
+    if (ev && typeof ev.totalScore === 'number') return ev.totalScore;
+    const nestedEv = subObj?.evaluations?.[0];
+    if (nestedEv && typeof nestedEv.totalScore === 'number') return nestedEv.totalScore;
+    const matchedSub = submissions.find((s) => resolvedId && s.id === resolvedId);
+    if (matchedSub && typeof matchedSub.publishedScore === 'number') return matchedSub.publishedScore;
+    if (subObj && typeof subObj.publishedScore === 'number') return subObj.publishedScore;
+    return null;
+  };
+
+  const getNominationEvalData = (nom: any) => {
+    const sub = submissions.find((s) => s.id === nom?.submissionId || (nom?.submission?.code && s.code === nom.submission.code)) || nom?.submission;
+    const existingEval = getEvaluationForSubmission(nom?.submissionId || sub?.id, sub);
+    const liveScore = getSubmissionScore(nom?.submissionId || sub?.id, sub);
+    if (existingEval) {
+      return {
+        ...existingEval,
+        totalScore: typeof existingEval.totalScore === 'number' ? existingEval.totalScore : liveScore,
+        submission: existingEval.submission || sub || nom?.submission,
+      };
+    }
+    return {
+      submission: sub || {
+        id: nom?.submissionId || nom?.id,
+        code: nom?.submission?.code || '—',
+        title: nom?.nomineeTitle || 'Submitted Project',
+        user: { name: nom?.nomineeName || 'Participant' },
+        publishedScore: liveScore,
+      },
+      judge: { name: 'Administrator', role: 'ADMIN' },
+      totalScore: liveScore,
+      feedback: sub?.publishedFeedback || nom?.recommendNotes || '',
+      strengths: '',
+      improvementAreas: '',
+      scores: [],
+    };
+  };
+
+  const allPaymentRecords = React.useMemo(() => {
+    const parsePaymentAudit = (code?: string) => {
+      if (!code) return null;
+      const log = paymentAuditLogs.find((l) => {
+        if (l.action === 'Registration refunded') return false;
+        if (l.record && l.record.includes(code)) return true;
+        if (l.reason) {
+          try {
+            const p = JSON.parse(l.reason);
+            return p.registrationCode === code;
+          } catch {
+            return false;
+          }
+        }
+        return false;
+      });
+      if (!log?.reason) return null;
+      try {
+        return JSON.parse(log.reason);
+      } catch {
+        return null;
+      }
+    };
+
+    const parsePaymentNotif = (code?: string) => {
+      if (!code) return null;
+      const notif = adminNotifications.find((n) => n.message?.includes(code));
+      if (!notif) return null;
+      const methodMatch = notif.message?.match(/via\s+(UPI|CARD|CASH)/i) || notif.title?.match(/via\s+(UPI|CARD|CASH)/i);
+      const amountMatch = notif.message?.match(/paid\s+₹(\d+)/i) || notif.title?.match(/₹(\d+)/i);
+      return {
+        paymentMethod: methodMatch ? methodMatch[1].toUpperCase() : undefined,
+        amount: amountMatch ? Number(amountMatch[1]) : undefined,
+      };
+    };
+
+    const normalizeMethod = (raw?: string): 'UPI' | 'CARD' | 'CASH' => {
+      const m = (raw || 'UPI').toUpperCase();
+      if (m.includes('CARD')) return 'CARD';
+      if (m.includes('CASH')) return 'CASH';
+      return 'UPI';
+    };
+
+    const challengePayments = registrations.map((r) => {
+      const audit = parsePaymentAudit(r.code);
+      const notifData = !audit ? parsePaymentNotif(r.code) : null;
+      const rawFee = audit?.amount !== undefined
+        ? Number(audit.amount)
+        : notifData?.amount !== undefined
+          ? notifData.amount
+          : (r.challenge?.registrationFee ?? 149);
+      return {
+        id: `ch-${r.id}`,
+        kind: 'CHALLENGE' as const,
+        code: r.code,
+        user: r.user,
+        eventTitle: r.challenge?.title || 'Challenge',
+        eventCode: r.challenge?.code || 'CH',
+        eventObj: r.challenge,
+        amount: Number.isFinite(rawFee) ? rawFee : 149,
+        method: normalizeMethod(audit?.paymentMethod || notifData?.paymentMethod),
+        registeredAt: r.registeredAt,
+        status: r.status || 'APPROVED',
+      };
+    });
+
+    const hackathonPayments = hackathonRegistrations.map((r) => {
+      const audit = parsePaymentAudit(r.code);
+      const notifData = !audit ? parsePaymentNotif(r.code) : null;
+      const rawFee = audit?.amount !== undefined
+        ? Number(audit.amount)
+        : notifData?.amount !== undefined
+          ? notifData.amount
+          : (r.hackathon?.registrationFee ?? 199);
+      return {
+        id: `hk-${r.id}`,
+        kind: 'HACKATHON' as const,
+        code: r.code,
+        user: r.user,
+        eventTitle: r.hackathon?.title || 'Hackathon',
+        eventCode: r.hackathon?.code || 'HK',
+        eventObj: r.hackathon,
+        amount: Number.isFinite(rawFee) ? rawFee : 199,
+        method: normalizeMethod(audit?.paymentMethod || notifData?.paymentMethod),
+        registeredAt: r.registeredAt,
+        status: r.status || 'APPROVED',
+      };
+    });
+
+    return [...challengePayments, ...hackathonPayments].sort(
+      (a, b) => new Date(b.registeredAt || 0).getTime() - new Date(a.registeredAt || 0).getTime()
+    );
+  }, [registrations, hackathonRegistrations, paymentAuditLogs, adminNotifications]);
+
   const MODULES = [
     { k: 'Dashboard', n: 'Dashboard', g: 'Overview', tabs: ['Overview'] },
     { k: 'Payments', n: 'Payments', g: 'Finance', tabs: ['All payments', 'Payment notifications', 'Manage challenges & deadlines'] },
-    { k: 'Challenge', n: 'Challenge Management', g: 'Competitions', tabs: ['All challenges', 'Categories', 'Details'] },
-    { k: 'Hackathon', n: 'Hackathon Management', g: 'Competitions', tabs: ['All hackathons', 'Registrations', 'Teams', 'Schedule', 'Submissions', 'Results'] },
-    { k: 'Participant', n: 'Participant Management', g: 'People', tabs: ['All participants', 'Teams', 'Registrations', 'Complaints'] },
+    { k: 'Challenge', n: 'Challenge Management', g: 'Competitions', tabs: ['All challenges', 'Categories'] },
+    { k: 'Hackathon', n: 'Hackathon Management', g: 'Competitions', tabs: ['All hackathons', 'Registrations', 'Teams', 'Schedule'] },
+    { k: 'Participant', n: 'Participant Management', g: 'People', tabs: [] },
+    { k: 'Teams', n: 'Team Management', g: 'People', tabs: [] },
     { k: 'Finalists', n: 'Finalists', g: 'People', tabs: ['Top 3 Finalists & Voting', 'Winner & Community Choice'] },
     { k: 'Submissions', n: 'Submissions & Evaluation', g: 'Review', tabs: ['Assigned submissions', 'Evaluation History', 'Shortlisting', 'All submissions', 'Rubrics & Progress'] },
-    { k: 'Awards', n: 'Awards & Voting', g: 'Review', tabs: ['Programmes', 'Categories', 'Nominations', 'Campaigns', 'Voting rules', 'Results', 'Winners'] },
-    { k: 'Certificates', n: 'Certificates', g: 'Review', tabs: ['Templates', 'Issuance', 'Badges'] },
-    { k: 'Settings', n: 'Settings', g: 'System', tabs: ['Permissions', 'Registration', 'Voting', 'Categories', 'Audit log'] },
+    { k: 'Awards', n: 'Awards & Voting', g: 'Review', tabs: ['Nominations', 'Campaigns', 'Voting rules', 'Results', 'Winners'] },
+    { k: 'Certificates', n: 'Certificates', g: 'Review', tabs: [] },
+    { k: 'Settings', n: 'Settings', g: 'System', tabs: [] },
   ];
 
   const currentMod = MODULES[curModule];
@@ -1337,12 +1821,29 @@ export default function AdminPortalPage() {
                     setCurTab(0);
                   }}
                   title={m.n}
-                  style={(m.k === 'Finalists' || m.k === 'Payments') ? { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } : {}}
+                  style={(m.k === 'Finalists' || m.k === 'Payments' || m.k === 'Teams') ? { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } : {}}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {renderNavIcon(m.k)}
                     <span>{m.n}</span>
                   </div>
+                  {m.k === 'Teams' && (
+                    <span
+                      style={{
+                        background: 'rgba(52, 245, 197, 0.12)',
+                        color: '#34f5c5',
+                        border: '1px solid rgba(52, 245, 197, 0.3)',
+                        borderRadius: '999px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: '1px 7px',
+                        lineHeight: 1.2,
+                      }}
+                      title="Total registered teams"
+                    >
+                      {teams.length}
+                    </span>
+                  )}
                   {m.k === 'Payments' && (
                     <span
                       style={{
@@ -1403,7 +1904,7 @@ export default function AdminPortalPage() {
             <h1>{currentMod.n}</h1>
           </div>
 
-          <div className="srch">
+          <div className="srch" style={{ position: 'relative' }}>
             <svg
               viewBox="0 0 24 24"
               width="16"
@@ -1416,7 +1917,180 @@ export default function AdminPortalPage() {
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-4-4" />
             </svg>
-            <input placeholder="Search challenges, people, submissions" />
+            <input
+              placeholder="Search challenges, people, submissions"
+              value={adminSearchQuery}
+              onChange={(e) => {
+                setAdminSearchQuery(e.target.value);
+                setAdminSearchOpen(true);
+              }}
+              onFocus={() => setAdminSearchOpen(true)}
+            />
+            {adminSearchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminSearchQuery('');
+                  setAdminSearchOpen(false);
+                }}
+                style={{
+                  position: 'absolute',
+                  right: '8px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--mu)',
+                  cursor: 'pointer',
+                  fontSize: '12px',
+                }}
+              >
+                ✕
+              </button>
+            )}
+
+            {adminSearchOpen && adminSearchQuery.trim().length > 0 && (() => {
+              const q = adminSearchQuery.trim().toLowerCase();
+              const mCh = challenges.filter((c) =>
+                (c.title && c.title.toLowerCase().includes(q)) ||
+                (c.code && c.code.toLowerCase().includes(q))
+              ).slice(0, 3);
+
+              const allPeople = [...participants, ...judges];
+              const mUsers = allPeople.filter((u) =>
+                (u.name && u.name.toLowerCase().includes(q)) ||
+                (u.email && u.email.toLowerCase().includes(q))
+              ).slice(0, 3);
+
+              const mSubs = submissions.filter((s) =>
+                (s.title && s.title.toLowerCase().includes(q)) ||
+                (s.code && s.code.toLowerCase().includes(q)) ||
+                (s.user?.name && s.user.name.toLowerCase().includes(q))
+              ).slice(0, 3);
+
+              const total = mCh.length + mUsers.length + mSubs.length;
+
+              return (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '100%',
+                    left: 0,
+                    right: 0,
+                    minWidth: '320px',
+                    marginTop: '6px',
+                    background: 'var(--p2, #141c17)',
+                    border: '1px solid var(--ln, rgba(52, 245, 197, 0.25))',
+                    borderRadius: '10px',
+                    boxShadow: '0 12px 36px rgba(0,0,0,0.7)',
+                    zIndex: 2000,
+                    maxHeight: '380px',
+                    overflowY: 'auto',
+                    padding: '6px 0',
+                  }}
+                >
+                  {total === 0 ? (
+                    <div style={{ padding: '12px', textAlign: 'center', color: 'var(--mu)', fontSize: '13px' }}>
+                      No results for &ldquo;{adminSearchQuery}&rdquo;
+                    </div>
+                  ) : (
+                    <>
+                      {mCh.length > 0 && (
+                        <div style={{ padding: '4px 0' }}>
+                          <div style={{ padding: '4px 12px', fontSize: '11px', fontWeight: 700, color: '#34f5c5', textTransform: 'uppercase' }}>
+                            Challenges ({mCh.length})
+                          </div>
+                          {mCh.map((c) => (
+                            <div
+                              key={c.id}
+                              onClick={() => {
+                                const chIdx = MODULES.findIndex((m) => m.k === 'Challenge');
+                                if (chIdx !== -1) {
+                                  setCurModule(chIdx);
+                                  setCurTab(0);
+                                }
+                                setSelectedChallengeToWorkOn(c);
+                                setAdminSearchOpen(false);
+                              }}
+                              style={{ padding: '6px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(52, 245, 197, 0.08)')}
+                              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 600 }}>{c.title}</div>
+                                <div style={{ fontSize: '11px', color: 'var(--mu)' }}>{c.code} · {c.status}</div>
+                              </div>
+                              <span className="btn gh s" style={{ fontSize: '10.5px', padding: '2px 6px' }}>Open</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {mUsers.length > 0 && (
+                        <div style={{ padding: '4px 0' }}>
+                          <div style={{ padding: '4px 12px', fontSize: '11px', fontWeight: 700, color: '#f59e0b', textTransform: 'uppercase' }}>
+                            Users &amp; Participants ({mUsers.length})
+                          </div>
+                          {mUsers.map((u) => (
+                            <div
+                              key={u.id}
+                              onClick={() => {
+                                const modIdx = MODULES.findIndex((m) => m.k === 'Participant');
+                                if (modIdx !== -1) {
+                                  setCurModule(modIdx);
+                                  setCurTab(0);
+                                }
+                                setAdminSearchOpen(false);
+                              }}
+                              style={{ padding: '6px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(245, 158, 11, 0.08)')}
+                              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 600 }}>{u.name}</div>
+                                <div style={{ fontSize: '11px', color: 'var(--mu)' }}>{u.email} · {u.role}</div>
+                              </div>
+                              <span className="btn gh s" style={{ fontSize: '10.5px', padding: '2px 6px' }}>Manage</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {mSubs.length > 0 && (
+                        <div style={{ padding: '4px 0' }}>
+                          <div style={{ padding: '4px 12px', fontSize: '11px', fontWeight: 700, color: '#a78bfa', textTransform: 'uppercase' }}>
+                            Submissions ({mSubs.length})
+                          </div>
+                          {mSubs.map((s) => (
+                            <div
+                              key={s.id}
+                              onClick={() => {
+                                const resIdx = MODULES.findIndex((m) => m.k === 'Submissions');
+                                if (resIdx !== -1) {
+                                  setCurModule(resIdx);
+                                  setCurTab(0);
+                                }
+                                setSelectedSubForEval(s);
+                                setAdminSearchOpen(false);
+                              }}
+                              style={{ padding: '6px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(167, 139, 250, 0.08)')}
+                              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 600 }}>{s.title}</div>
+                                <div style={{ fontSize: '11px', color: 'var(--mu)' }}>{s.code} · {s.user?.name}</div>
+                              </div>
+                              <span className="btn gh s" style={{ fontSize: '10.5px', padding: '2px 6px' }}>Review</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Payment Section in Navbar (Requirement 5) */}
@@ -1523,17 +2197,12 @@ export default function AdminPortalPage() {
                 <br />
                 <span style={{ color: 'var(--mu)', fontSize: '12px' }}>{currentUser?.email || 'admin@gmail.com'}</span>
               </div>
-              <button onClick={() => { setProfileOpen(false); showToast('Profile opened'); }}>
-                My profile
-              </button>
+              
               <button onClick={() => { setProfileOpen(false); showToast('Theme toggled'); }}>
                 Switch theme
               </button>
               <button
-                onClick={async () => {
-                  await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
-                  window.location.href = '/auth/admin/login';
-                }}
+                onClick={handleSignOut}
                 style={{ display: 'block', padding: '7px 10px', color: '#e0908b', width: '100%', textAlign: 'left', background: 'none', border: 0, cursor: 'pointer' }}
               >
                 Sign out
@@ -1541,10 +2210,6 @@ export default function AdminPortalPage() {
             </div>
           </div>
         </header>
-
-        <div className="mock">
-          Connected to PostgreSQL (db_challenge) via Prisma. Signed in as {currentUser?.name || 'Super Admin'} ({currentUser?.email || 'admin@challenge.local'}).
-        </div>
 
         <main>
           {/* Subtabs Bar */}
@@ -1567,32 +2232,32 @@ export default function AdminPortalPage() {
             <div>
               <div className="stats">
                 <div>
-                  <b>{stats.totalParticipants || 1250}</b>
+                  <b>{stats.totalParticipants ?? participants.length}</b>
                   <span>Total participants</span>
                 </div>
                 <div>
-                  <b>{stats.activeChallenges || 24}</b>
+                  <b>{stats.activeChallenges ?? challenges.filter((c) => c.isPublished).length}</b>
                   <span>Active challenges</span>
                 </div>
                 <div>
-                  <b style={{ color: '#34f5c5' }}>{nominations.filter((n) => n.status === 'FINALIST' || n.status === 'WINNER').length || 3}</b>
+                  <b style={{ color: '#34f5c5' }}>{nominations.filter((n) => n.status === 'FINALIST' || n.status === 'WINNER').length}</b>
                   <span>Top Finalists</span>
                 </div>
                 <div>
-                  <b>{stats.publicVotes || 6840}</b>
+                  <b>{stats.publicVotes ?? 0}</b>
                   <span>Public votes</span>
                 </div>
               </div>
 
               <div className="mini">
                 {[
-                  ['Active challenges', stats.activeChallenges || 24],
-                  ['Active hackathons', stats.activeHackathons || 3],
-                  ['Submissions', stats.totalSubmissions || submissions.length || 1128],
-                  ['Pending evaluations', stats.pendingEvaluations || 143],
-                  ['Completed evaluations', stats.completedEvaluations || evaluations.length || 985],
-                  ['Shortlisted best works', nominations.length || 0],
-                  ['Published winners', stats.publishedWinners || 41],
+                  ['Active challenges', stats.activeChallenges ?? challenges.filter((c) => c.isPublished).length],
+                  ['Active hackathons', stats.activeHackathons ?? hackathons.filter((h) => h.isPublished).length],
+                  ['Submissions', stats.totalSubmissions ?? submissions.length],
+                  ['Pending evaluations', stats.pendingEvaluations ?? Math.max(0, submissions.length - submissions.filter((s) => s.status === 'EVALUATED' || evaluations.some((e) => e.submissionId === s.id && e.status === 'SUBMITTED')).length)],
+                  ['Completed evaluations', stats.completedEvaluations ?? evaluations.filter((e) => e.status === 'SUBMITTED' || e.status === 'COMPLETED').length],
+                  ['Shortlisted best works', nominations.length],
+                  ['Published winners', stats.publishedWinners ?? winnersList.length],
                 ].map(([k, v]) => (
                   <div key={k as string}>
                     <span>{k}</span>
@@ -1601,318 +2266,79 @@ export default function AdminPortalPage() {
                 ))}
               </div>
 
-              <div className="bar" style={{ marginBottom: '20px' }}>
-                <span style={{ color: 'var(--mu)', marginRight: '10px' }}>Quick actions</span>
-                <button
-                  className="btn"
-                  onClick={() => setModalState({ isOpen: true, title: 'Create challenge', type: 'create_challenge' })}
-                >
-                  Create challenge
-                </button>
-                <button
-                  className="btn s"
-                  onClick={() => showToast('Create hackathon modal')}
-                >
-                  Create hackathon
-                </button>
-                <button
-                  className="btn s"
-                  onClick={() => { setCurModule(6); setCurTab(0); setSelectedSubForEval(null); }}
-                  style={{ background: 'rgba(38, 131, 90, 0.25)', borderColor: 'var(--gf)', color: '#34f5c5' }}
-                >
-                  📝 Submissions to Evaluate
-                </button>
-                <button
-                  className="btn s"
-                  onClick={() => { setCurModule(6); setCurTab(1); }}
-                >
-                  📋 Evaluation history
-                </button>
-                <button
-                  className="btn s"
-                  onClick={() => { setCurModule(6); setCurTab(2); }}
-                >
-                  ⭐ Shortlisting
-                </button>
-                <button
-                  className="btn s"
-                  onClick={() => { setCurModule(7); setCurTab(3); }}
-                >
-                  Manage voting
-                </button>
-              </div>
-
-              {/* ================= FINALIST PART ================= */}
-              <div
-                className="pn"
-                style={{
-                  marginBottom: '24px',
-                  background: 'var(--p)',
-                  border: '1px solid var(--ln)',
-                  borderRadius: '16px',
-                  padding: '24px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '20px' }}>🏆</span>
-                      <h2 style={{ margin: 0, fontSize: '18px', color: '#fff', fontWeight: 600 }}>
-                        Annual Awards: Top 3 Finalists &amp; Public Voting
-                      </h2>
-                      <span className="bd ok" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                        Live Public Tally
-                      </span>
-                    </div>
-                    <p style={{ color: 'var(--mu)', margin: '4px 0 0', fontSize: '13px' }}>
-                      Top 3 highest-scoring projects evaluated by experts and submitted to community public voting.
-                    </p>
+              <div className="pn" style={{ marginTop: '14px' }}>
+                <h3>Recent platform activity</h3>
+                {[
+                  ['New participant registered', 'Lena Fischer', '4m'],
+                  ['New submission received', 'S-0412 in AI Builders Weekend', '22m'],
+                  ['Hackathon registration received', 'Green Loop, Build for Impact', '1h'],
+                  ['Evaluator assigned', 'Marcus Lee to HK-20', '2h'],
+                  ['Evaluation completed', 'Dr. Priya Nair, S-0398', '3h'],
+                  ['Challenge published', 'Mobile Onboarding Redesign', '5h'],
+                ].map(([title, desc, time], i) => (
+                  <div key={i} className="li">
+                    <span>
+                      {title}
+                      <br />
+                      <small style={{ color: 'var(--mu)' }}>{desc}</small>
+                    </span>
+                    <time style={{ marginLeft: 'auto', color: 'var(--mu)', fontSize: '12px' }}>
+                      {time}
+                    </time>
                   </div>
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <button
-                      className="btn s"
-                      onClick={() => handlePublishTop3ForVoting()}
-                      style={{ background: 'var(--gd)', borderColor: 'var(--gf)', color: '#34f5c5', fontSize: '12.5px' }}
-                    >
-                      🔄 Refresh / Publish Top 3
-                    </button>
-                    <button
-                      className="btn s"
-                      onClick={() => {
-                        const finIdx = MODULES.findIndex((m) => m.k === 'Finalists');
-                        if (finIdx !== -1) {
-                          setCurModule(finIdx);
-                          setCurTab(0);
-                        }
-                      }}
-                      style={{ fontSize: '12.5px', borderColor: 'var(--gf)', color: '#34f5c5' }}
-                    >
-                      🏆 View in People / Finalists →
-                    </button>
-                    <button
-                      className="btn s"
-                      onClick={() => { setCurModule(6); setCurTab(2); }}
-                      style={{ fontSize: '12.5px' }}
-                    >
-                      Shortlisting →
-                    </button>
-                  </div>
-                </div>
-
-                {/* Winner Card Banner (Selected Winner after Public Voting) */}
-                {(() => {
-                  const rawFinalists = nominations
-                    .filter((n) => n.status === 'FINALIST' || n.status === 'WINNER')
-                    .slice(0, 3);
-
-                  const finalists = rawFinalists.length >= 3 ? rawFinalists : [
-                    { id: 'f1', nomineeTitle: 'Checkout, simplified', nomineeName: 'Meera N.', voteCount: 149, submission: { publishedScore: 96, code: 'SUB-1024' }, rank: 1, status: 'WINNER' },
-                    { id: 'f2', nomineeTitle: 'Wayfinder Travel Dashboard', nomineeName: 'Meera N.', voteCount: 98, submission: { publishedScore: 93, code: 'SUB-5390' }, rank: 2, status: 'FINALIST' },
-                    { id: 'f3', nomineeTitle: 'VitalSync Health Tracker', nomineeName: 'Anjali R.', voteCount: 65, submission: { publishedScore: 89, code: 'SUB-1031' }, rank: 3, status: 'FINALIST' },
-                  ];
-
-                  const totalVotes = finalists.reduce((sum, f) => sum + (f.voteCount || 0), 0);
-                  const winner = [...finalists].sort((a, b) => (b.voteCount || 0) - (a.voteCount || 0))[0];
-
-                  return (
-                    <div>
-                      {winner && (
-                        <div
-                          style={{
-                            background: 'var(--p2)',
-                            border: '1px solid var(--ln)',
-                            borderRadius: '14px',
-                            padding: '16px 20px',
-                            marginBottom: '20px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            flexWrap: 'wrap',
-                            gap: '14px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                            <div
-                              style={{
-                                width: '44px',
-                                height: '44px',
-                                borderRadius: '10px',
-                                background: 'var(--gd)',
-                                border: '1px solid var(--gf)',
-                                color: '#34f5c5',
-                                display: 'grid',
-                                placeItems: 'center',
-                                fontSize: '20px',
-                              }}
-                            >
-                              👑
-                            </div>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{ color: '#34f5c5', fontWeight: 600, fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                  Public Choice Winner (Selected by Community)
-                                </span>
-                                <span className="bd ok">
-                                  1st Place
-                                </span>
-                              </div>
-                              <h3 style={{ margin: '4px 0 2px', fontSize: '18px', color: '#fff' }}>
-                                {winner.nomineeTitle}
-                              </h3>
-                              <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px' }}>
-                                Created by <b>{winner.nomineeName}</b> · Evaluated Score: <b>{winner.submission?.publishedScore || 96}/100</b>
-                              </p>
-                            </div>
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '24px', fontWeight: 700, color: '#34f5c5' }}>
-                              {totalVotes > 0 ? `${Math.round(((winner.voteCount || 0) / totalVotes) * 100)}%` : '58%'}
-                            </div>
-                            <span style={{ fontSize: '12px', color: 'var(--mu)' }}>
-                              {winner.voteCount || 149} verified public votes
-                            </span>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 3 Finalists Grid with Vote Percentages */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-                        {(finalists.length >= 3 ? finalists : [
-                          { id: 'f1', nomineeTitle: 'Checkout, simplified', nomineeName: 'Meera N.', voteCount: 149, submission: { publishedScore: 96, code: 'SUB-1024' }, rank: 1 },
-                          { id: 'f2', nomineeTitle: 'Wayfinder Travel Dashboard', nomineeName: 'Meera N.', voteCount: 98, submission: { publishedScore: 93, code: 'SUB-5390' }, rank: 2 },
-                          { id: 'f3', nomineeTitle: 'VitalSync Health Tracker', nomineeName: 'Anjali R.', voteCount: 65, submission: { publishedScore: 89, code: 'SUB-1031' }, rank: 3 },
-                        ]).map((fin: any, idx: number) => {
-                          const votes = fin.voteCount || (idx === 0 ? 149 : idx === 1 ? 98 : 65);
-                          const tVotes = totalVotes > 0 ? totalVotes : (149 + 98 + 65);
-                          const pct = Math.round((votes / tVotes) * 100);
-                          const isLead = idx === 0;
-
-                          return (
-                            <div
-                              key={fin.id || idx}
-                              style={{
-                                background: 'var(--p2)',
-                                border: isLead ? '1px solid var(--gf)' : '1px solid var(--ln)',
-                                borderRadius: '12px',
-                                padding: '16px',
-                                position: 'relative',
-                              }}
-                            >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span style={{ fontWeight: 600, fontSize: '12.5px', color: isLead ? '#34f5c5' : 'var(--tx)' }}>
-                                  {idx === 0 ? '🥇 Finalist #1' : idx === 1 ? '🥈 Finalist #2' : '🥉 Finalist #3'}
-                                </span>
-                                <span style={{ fontSize: '12px', color: '#34f5c5', fontWeight: 600 }}>
-                                  Score: {fin.submission?.publishedScore || (idx === 0 ? 96 : idx === 1 ? 93 : 89)}/100
-                                </span>
-                              </div>
-
-                              <h4 style={{ margin: '0 0 4px', fontSize: '15px' }}>{fin.nomineeTitle}</h4>
-                              <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: 'var(--mu)' }}>
-                                {fin.nomineeName} ({fin.submission?.code || `SUB-${1020 + idx * 5}`})
-                              </p>
-
-                              {/* Vote Percentage Progress */}
-                              <div style={{ marginBottom: '6px', display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
-                                <span style={{ color: 'var(--mu)', fontSize: '12px' }}>Public Vote Share</span>
-                                <b style={{ color: isLead ? '#34f5c5' : 'var(--tx)' }}>{pct}% ({votes} votes)</b>
-                              </div>
-                              <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.06)', borderRadius: '999px', overflow: 'hidden' }}>
-                                <div
-                                  style={{
-                                    width: `${pct}%`,
-                                    height: '100%',
-                                    background: isLead ? 'var(--g)' : 'var(--mu)',
-                                    borderRadius: '999px',
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div className="two">
-                <div className="pn">
-                  <h3>Recent platform activity</h3>
-                  {[
-                    ['New participant registered', 'Lena Fischer', '4m'],
-                    ['New submission received', 'S-0412 in AI Builders Weekend', '22m'],
-                    ['Hackathon registration received', 'Green Loop, Build for Impact', '1h'],
-                    ['Evaluator assigned', 'Marcus Lee to HK-20', '2h'],
-                    ['Evaluation completed', 'Dr. Priya Nair, S-0398', '3h'],
-                    ['Challenge published', 'Mobile Onboarding Redesign', '5h'],
-                  ].map(([title, desc, time], i) => (
-                    <div key={i} className="li">
-                      <span>
-                        {title}
-                        <br />
-                        <small style={{ color: 'var(--mu)' }}>{desc}</small>
-                      </span>
-                      <time style={{ marginLeft: 'auto', color: 'var(--mu)', fontSize: '12px' }}>
-                        {time}
-                      </time>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pn">
-                  <h3>Needs attention</h3>
-                  {[
-                    ['Evaluator reviews', '2', 4],
-                    ['Participant complaints', '3', 3],
-                    ['Submission reports', '1', 5],
-                    ['Nominee approvals', '5', 6],
-                    ['Pending results', '2', 5],
-                  ].map(([label, count, targetMod], i) => (
-                    <div
-                      key={i}
-                      className="li"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => { setCurModule(targetMod as number); setCurTab(0); }}
-                    >
-                      <span>{label}</span>
-                      <span className="bd wn" style={{ marginLeft: 'auto' }}>
-                        {count}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                ))}
               </div>
             </div>
           )}
 
           {/* ================= MODULE: PAYMENTS & REVENUE (Requirements 5 & 6) ================= */}
-          {currentMod.k === 'Payments' && (
+          {currentMod.k === 'Payments' && (() => {
+            const activePayments = allPaymentRecords.filter((p) => p.status !== 'CANCELLED');
+            const totalRevenue = activePayments.reduce((acc, p) => acc + (p.amount || 0), 0);
+            const upiCount = activePayments.filter((p) => p.method === 'UPI').length;
+            const cardCount = activePayments.filter((p) => p.method === 'CARD').length;
+            const cashCount = activePayments.filter((p) => p.method === 'CASH').length;
+
+            const filteredPayments = allPaymentRecords.filter((p) => {
+              if (paymentMethodFilter !== 'ALL' && p.method !== paymentMethodFilter) return false;
+              if (!paymentSearch.trim()) return true;
+              const q = paymentSearch.toLowerCase();
+              return (
+                p.code?.toLowerCase().includes(q) ||
+                p.user?.name?.toLowerCase().includes(q) ||
+                p.user?.email?.toLowerCase().includes(q) ||
+                p.eventTitle?.toLowerCase().includes(q) ||
+                p.eventCode?.toLowerCase().includes(q) ||
+                p.kind.toLowerCase().includes(q)
+              );
+            });
+
+            return (
             <div>
               {/* Payment Summary Stats */}
               <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginBottom: '20px' }}>
                 <div>
                   <b style={{ color: '#34f5c5' }}>
-                    ₹{registrations.reduce((acc, r) => acc + (r.challenge?.registrationFee || 149), 0).toLocaleString()}
+                    ₹{totalRevenue.toLocaleString()}
                   </b>
                   <span>Total Revenue Collected</span>
                 </div>
                 <div>
-                  <b>{registrations.length}</b>
+                  <b>{activePayments.length}</b>
                   <span>Total Payments</span>
                 </div>
                 <div>
                   <b style={{ color: '#9fcbb0' }}>
-                    {registrations.filter((_, idx) => idx % 3 === 0).length || Math.ceil(registrations.length / 2)}
+                    {upiCount}
                   </b>
                   <span>UPI Transactions</span>
                 </div>
                 <div>
-                  <b>{registrations.filter((_, idx) => idx % 3 === 1).length}</b>
+                  <b>{cardCount}</b>
                   <span>Card Transactions</span>
                 </div>
                 <div>
-                  <b>{registrations.filter((_, idx) => idx % 3 === 2).length}</b>
+                  <b>{cashCount}</b>
                   <span>Cash Receipts</span>
                 </div>
               </div>
@@ -1923,7 +2349,7 @@ export default function AdminPortalPage() {
                   <div className="bar" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                       <input
-                        placeholder="Search by participant, email, challenge..."
+                        placeholder="Search by participant, email, challenge, hackathon..."
                         value={paymentSearch}
                         onChange={(e) => setPaymentSearch(e.target.value)}
                         style={{ background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '6px 12px', minWidth: '240px' }}
@@ -1939,7 +2365,7 @@ export default function AdminPortalPage() {
                       ))}
                     </div>
                     <div style={{ color: 'var(--mu)', fontSize: '13px' }}>
-                      Showing {registrations.length} transactions
+                      Showing {filteredPayments.length} transaction{filteredPayments.length === 1 ? '' : 's'}
                     </div>
                   </div>
 
@@ -1949,7 +2375,7 @@ export default function AdminPortalPage() {
                         <tr>
                           <th>Reg / Receipt Code</th>
                           <th>Participant</th>
-                          <th>Challenge</th>
+                          <th>Challenge / Hackathon</th>
                           <th>Amount</th>
                           <th>Method</th>
                           <th>Payment Date</th>
@@ -1958,84 +2384,90 @@ export default function AdminPortalPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {registrations.length === 0 ? (
+                        {filteredPayments.length === 0 ? (
                           <tr>
                             <td colSpan={8} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>
-                              No payments recorded yet. Participants can register from the Explore Challenges page.
+                              No payments recorded yet. Participants can register from the Explore Challenges or Hackathons pages.
                             </td>
                           </tr>
                         ) : (
-                          registrations
-                            .filter((r) => {
-                              if (!paymentSearch.trim()) return true;
-                              const q = paymentSearch.toLowerCase();
-                              return (
-                                r.code?.toLowerCase().includes(q) ||
-                                r.user?.name?.toLowerCase().includes(q) ||
-                                r.user?.email?.toLowerCase().includes(q) ||
-                                r.challenge?.title?.toLowerCase().includes(q)
-                              );
-                            })
-                            .map((r, idx) => {
-                              const method = idx % 3 === 0 ? 'UPI' : idx % 3 === 1 ? 'CARD' : 'CASH';
-                              if (paymentMethodFilter !== 'ALL' && method !== paymentMethodFilter) return null;
-                              const fee = r.challenge?.registrationFee || 149;
-                              const dateStr = new Date(r.registeredAt).toLocaleString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              });
+                          filteredPayments.map((p) => {
+                            const dateStr = new Date(p.registeredAt).toLocaleString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                            const isCancelled = p.status === 'CANCELLED';
 
-                              return (
-                                <tr key={r.id}>
-                                  <td>
-                                    <code style={{ color: '#34f5c5', fontSize: '12px' }}>{r.code}</code>
-                                  </td>
-                                  <td>
-                                    <b>{r.user?.name || 'Participant'}</b>
-                                    <br />
-                                    <small style={{ color: 'var(--mu)' }}>{r.user?.email}</small>
-                                  </td>
-                                  <td>
-                                    <b>{r.challenge?.title || 'Challenge'}</b>
-                                    <br />
-                                    <small style={{ color: 'var(--mu)' }}>{r.challenge?.code || 'CH-2048'}</small>
-                                  </td>
-                                  <td>
-                                    <b style={{ color: '#34f5c5' }}>₹{fee}</b>
-                                  </td>
-                                  <td>
-                                    <span
-                                      className="bd"
-                                      style={{
-                                        background: method === 'UPI' ? 'rgba(52, 245, 197, 0.15)' : method === 'CARD' ? 'rgba(100, 160, 255, 0.15)' : 'rgba(240, 180, 50, 0.15)',
-                                        color: method === 'UPI' ? '#34f5c5' : method === 'CARD' ? '#8cb8ff' : '#f0ca65',
-                                        border: `1px solid ${method === 'UPI' ? 'rgba(52, 245, 197, 0.3)' : method === 'CARD' ? 'rgba(100, 160, 255, 0.3)' : 'rgba(240, 180, 50, 0.3)'}`,
-                                        fontSize: '11px',
-                                        padding: '2px 8px',
-                                        borderRadius: '4px',
-                                      }}
-                                    >
-                                      {method === 'UPI' ? '📱 UPI' : method === 'CARD' ? '💳 Card' : '💵 Cash'}
-                                    </span>
-                                  </td>
-                                  <td style={{ color: 'var(--mu)', fontSize: '12.5px' }}>{dateStr}</td>
-                                  <td>
-                                    <span className="bd ok">Verified</span>
-                                  </td>
-                                  <td>
+                            return (
+                              <tr key={p.id}>
+                                <td>
+                                  <code style={{ color: '#34f5c5', fontSize: '12px' }}>{p.code}</code>
+                                </td>
+                                <td>
+                                  <b>{p.user?.name || 'Participant'}</b>
+                                  <br />
+                                  <small style={{ color: 'var(--mu)' }}>{p.user?.email}</small>
+                                </td>
+                                <td>
+                                  <b>{p.eventTitle}</b>
+                                  <br />
+                                  <small style={{ color: 'var(--mu)' }}>
+                                    {p.kind === 'HACKATHON' ? 'Hackathon' : 'Challenge'} · {p.eventCode}
+                                  </small>
+                                </td>
+                                <td>
+                                  <b style={{ color: isCancelled ? 'var(--mu)' : '#34f5c5', textDecoration: isCancelled ? 'line-through' : 'none' }}>
+                                    ₹{p.amount}
+                                  </b>
+                                </td>
+                                <td>
+                                  <span
+                                    className="bd"
+                                    style={{
+                                      background: p.method === 'UPI' ? 'rgba(52, 245, 197, 0.15)' : p.method === 'CARD' ? 'rgba(100, 160, 255, 0.15)' : 'rgba(240, 180, 50, 0.15)',
+                                      color: p.method === 'UPI' ? '#34f5c5' : p.method === 'CARD' ? '#8cb8ff' : '#f0ca65',
+                                      border: `1px solid ${p.method === 'UPI' ? 'rgba(52, 245, 197, 0.3)' : p.method === 'CARD' ? 'rgba(100, 160, 255, 0.3)' : 'rgba(240, 180, 50, 0.3)'}`,
+                                      fontSize: '11px',
+                                      padding: '2px 8px',
+                                      borderRadius: '4px',
+                                    }}
+                                  >
+                                    {p.method === 'UPI' ? '📱 UPI' : p.method === 'CARD' ? '💳 Card' : '💵 Cash'}
+                                  </span>
+                                </td>
+                                <td style={{ color: 'var(--mu)', fontSize: '12.5px' }}>{dateStr}</td>
+                                <td>
+                                  <span className={`bd ${isCancelled ? 'wn' : 'ok'}`}>
+                                    {isCancelled ? 'Refunded' : 'Verified'}
+                                  </span>
+                                </td>
+                                <td>
+                                  {p.kind === 'CHALLENGE' && p.eventObj ? (
                                     <button
                                       className="btn s"
-                                      onClick={() => handleSelectChallengeToWorkOn(r.challenge)}
+                                      onClick={() => handleSelectChallengeToWorkOn(p.eventObj)}
                                       title="Work on this challenge, adjust deadlines and project details"
                                     >
                                       Work on Challenge →
                                     </button>
-                                  </td>
-                                </tr>
-                              );
-                            })
+                                  ) : (
+                                    <button
+                                      className="btn s"
+                                      onClick={() => {
+                                        setCurModule(3);
+                                        setCurTab(1);
+                                      }}
+                                      title="View Hackathon registrations"
+                                    >
+                                      View Hackathon →
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -2104,11 +2536,21 @@ export default function AdminPortalPage() {
                                 <button
                                   className="btn s"
                                   onClick={() => {
-                                    const matched = challenges.find((ch) => notif.message?.includes(ch.title) || notif.title?.includes(ch.title)) || challenges[0];
-                                    if (matched) handleSelectChallengeToWorkOn(matched);
+                                    const matchedCh = challenges.find((ch) => notif.message?.includes(ch.title) || notif.title?.includes(ch.title));
+                                    if (matchedCh) {
+                                      handleSelectChallengeToWorkOn(matchedCh);
+                                    } else {
+                                      const matchedHk = hackathons.find((hk) => notif.message?.includes(hk.title) || notif.title?.includes(hk.title));
+                                      if (matchedHk) {
+                                        setCurModule(3);
+                                        setCurTab(1);
+                                      } else if (challenges[0]) {
+                                        handleSelectChallengeToWorkOn(challenges[0]);
+                                      }
+                                    }
                                   }}
                                 >
-                                  Work on Challenge →
+                                  View Event →
                                 </button>
                               </div>
                             </div>
@@ -2204,7 +2646,7 @@ export default function AdminPortalPage() {
                             <input
                               type="number"
                               value={workFee}
-                              onChange={(e) => setWorkFee(Number(e.target.value))}
+                              onChange={(e) => setWorkFee(e.target.value === '' ? '' : Number(e.target.value))}
                               style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px 12px' }}
                             />
                           </div>
@@ -2298,121 +2740,304 @@ export default function AdminPortalPage() {
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* ================= MODULE 2: CHALLENGE MANAGEMENT ================= */}
           {currentMod.k === 'Challenge' && (
             <div>
-              <div className="bar">
-                <button
-                  className="btn"
-                  onClick={() => setModalState({ isOpen: true, title: 'Create challenge', type: 'create_challenge' })}
-                >
-                  Create challenge
-                </button>
-              </div>
+              {curTab === 0 && (
+                <div>
+                  <div className="bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <button
+                      className="btn"
+                      onClick={() => setModalState({ isOpen: true, title: 'Create challenge', type: 'create_challenge' })}
+                    >
+                      ➕ Create challenge
+                    </button>
+                  </div>
 
-              <div className="tw">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Title</th>
-                      <th>Category</th>
-                      <th>Status</th>
-                      <th>Fee</th>
-                      <th>Prize</th>
-                      <th>Submissions</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {challenges.map((c) => (
-                      <tr key={c.id}>
-                        <td>{c.code}</td>
-                        <td>
-                          <b>{c.title}</b>
-                        </td>
-                        <td>{c.categoryName}</td>
-                        <td>
-                          <span className="bd ok">{c.status}</span>
-                        </td>
-                        <td>₹{c.registrationFee}</td>
-                        <td>{c.prizePool}</td>
-                        <td>{c.submissions?.length || 0}</td>
-                        <td>
-                          <button
-                            className="btn s xs"
-                            onClick={() => showToast(`Edit ${c.code} opened`)}
-                          >
-                            Edit
-                          </button>{' '}
-                          <button
-                            className="btn s xs"
-                            onClick={() => showToast(`Archived ${c.code}`)}
-                          >
-                            Archive
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Title</th>
+                          <th>Category</th>
+                          <th>Status</th>
+                          <th>Fee</th>
+                          <th>Prize</th>
+                          <th>Submissions</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {challenges.map((c) => (
+                          <tr key={c.id}>
+                            <td>{c.code}</td>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                {c.coverImage && (
+                                  <img
+                                    src={c.coverImage}
+                                    alt={c.title}
+                                    style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover' }}
+                                  />
+                                )}
+                                <b>{c.title}</b>
+                              </div>
+                            </td>
+                            <td>{c.categoryName}</td>
+                            <td>
+                              <span className="bd ok">{c.status}</span>
+                            </td>
+                            <td>₹{c.registrationFee}</td>
+                            <td>{c.prizePool}</td>
+                            <td>{c.submissions?.length || 0}</td>
+                            <td>
+                              <button
+                                className="btn s xs"
+                                onClick={() => handleOpenEditChallenge(c)}
+                              >
+                                Edit
+                              </button>{' '}
+                              <button
+                                className="btn s xs"
+                                onClick={() => showToast(`Archived ${c.code}`)}
+                              >
+                                Archive
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {curTab === 1 && (
+                <div>
+                  <div className="bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <h3 style={{ margin: 0, fontSize: '16px' }}>Challenge Categories</h3>
+                    <button
+                      className="btn s"
+                      onClick={() => showToast('Categories are synchronized with challenge tracks.')}
+                    >
+                      📁 Active Tracks
+                    </button>
+                  </div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Category Name</th>
+                          <th>Challenges Count</th>
+                          <th>Visibility</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Array.from(new Set(challenges.map((c) => c.categoryName || 'Design'))).map((catName) => {
+                          const count = challenges.filter((c) => (c.categoryName || 'Design') === catName).length;
+                          return (
+                            <tr key={catName}>
+                              <td><b>{catName}</b></td>
+                              <td>{count} challenge{count !== 1 ? 's' : ''}</td>
+                              <td><span className="bd ok">Public</span></td>
+                              <td><span className="bd ok">Active</span></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* ================= MODULE 3: HACKATHON MANAGEMENT ================= */}
           {currentMod.k === 'Hackathon' && (
             <div>
-              <div className="bar">
-                <button
-                  className="btn"
-                  onClick={() => showToast('Create hackathon modal opened')}
-                >
-                  Create hackathon
-                </button>
-              </div>
+              {curTab === 0 && (
+                <div>
+                  <div className="bar" style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center' }}>
+                    <button className="btn" onClick={() => setModalState({ isOpen: true, title: 'Create New Hackathon', type: 'create_hackathon' })}>➕ Create Hackathon</button>
+                  </div>
 
-              <div className="tw">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Title</th>
-                      <th>Format</th>
-                      <th>Venue</th>
-                      <th>Status</th>
-                      <th>Prize</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {hackathons.map((h) => (
-                      <tr key={h.id}>
-                        <td>{h.code}</td>
-                        <td>
-                          <b>{h.title}</b>
-                        </td>
-                        <td>{h.format}</td>
-                        <td>{h.venue || 'Online'}</td>
-                        <td>
-                          <span className="bd ok">{h.status}</span>
-                        </td>
-                        <td>{h.prizePool}</td>
-                        <td>
-                          <button
-                            className="btn s xs"
-                            onClick={() => showToast(`Edit ${h.code}`)}
-                          >
-                            Edit
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Title</th>
+                          <th>Format</th>
+                          <th>Venue</th>
+                          <th>Status</th>
+                          <th>Prize</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {hackathons.map((h) => (
+                          <tr key={h.id}>
+                            <td>{h.code}</td>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                {h.coverImage && (
+                                  <img
+                                    src={h.coverImage}
+                                    alt={h.title}
+                                    style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover' }}
+                                  />
+                                )}
+                                <b>{h.title}</b>
+                              </div>
+                            </td>
+                            <td>{h.format}</td>
+                            <td>{h.venue || 'Online'}</td>
+                            <td>
+                              <span className="bd ok">{h.status}</span>
+                            </td>
+                            <td>{h.prizePool}</td>
+                            <td>
+                              <button
+                                className="btn s xs"
+                                onClick={() => handleOpenEditHackathon(h)}
+                              >
+                                Edit
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {curTab === 1 && (
+                <div>
+                  <div className="bar">
+                    <h3 style={{ margin: 0, fontSize: '16px' }}>Hackathon Registrations</h3>
+                  </div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Participant</th>
+                          <th>Email</th>
+                          <th>Hackathon</th>
+                          <th>Fee</th>
+                          <th>Status</th>
+                          <th>Registered Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(() => {
+                          const list = hackathonRegistrations.length > 0
+                            ? hackathonRegistrations
+                            : registrations.filter((r) => r.hackathonId || r.hackathon);
+                          if (list.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--mu)' }}>
+                                  No hackathon registrations yet.
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return list.map((reg: any, i: number) => (
+                            <tr key={reg.id || i}>
+                              <td><b>{reg.user?.name || 'Participant'}</b></td>
+                              <td>{reg.user?.email || '—'}</td>
+                              <td>{reg.hackathon?.title || reg.hackathon?.code || 'Hackathon Event'}</td>
+                              <td>₹{reg.hackathon?.registrationFee ?? 199}</td>
+                              <td><span className="bd ok">{reg.status || 'APPROVED'}</span></td>
+                              <td>{reg.registeredAt ? new Date(reg.registeredAt).toLocaleDateString() : 'Recent'}</td>
+                            </tr>
+                          ));
+                        })()}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {curTab === 2 && (
+                <div>
+                  <div className="bar">
+                    <h3 style={{ margin: 0, fontSize: '16px' }}>Hackathon Teams</h3>
+                  </div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Team Code</th>
+                          <th>Team Name</th>
+                          <th>Leader</th>
+                          <th>Members</th>
+                          <th>Event / Challenge</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {teams.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--mu)' }}>
+                              No teams registered yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          teams.map((t: any) => (
+                            <tr key={t.id}>
+                              <td>{t.code}</td>
+                              <td><b>{t.name}</b></td>
+                              <td>{t.leader?.name || 'Leader'}</td>
+                              <td>{(t.members?.length || 0) + 1} member(s)</td>
+                              <td>{t.hackathon?.title || t.challenge?.title || 'General'}</td>
+                              <td><span className="bd ok">{t.status || 'Active'}</span></td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {curTab === 3 && (
+                <div>
+                  <div className="bar">
+                    <h3 style={{ margin: 0, fontSize: '16px' }}>Hackathon Timeline &amp; Schedule</h3>
+                  </div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Hackathon</th>
+                          <th>Start Date</th>
+                          <th>Submission Deadline</th>
+                          <th>Format &amp; Venue</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {hackathons.map((h) => (
+                          <tr key={h.id}>
+                            <td><b>{h.title}</b> ({h.code})</td>
+                            <td>{h.eventStart ? new Date(h.eventStart).toLocaleDateString() : 'Starting Soon'}</td>
+                            <td>{h.submissionDeadline || h.eventEnd ? new Date(h.submissionDeadline || h.eventEnd).toLocaleDateString() : '48 Hours Window'}</td>
+                            <td>{h.format} {h.venue ? `· ${h.venue}` : ''}</td>
+                            <td><span className="bd ok">{h.status}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -2423,6 +3048,7 @@ export default function AdminPortalPage() {
                 <table>
                   <thead>
                     <tr>
+                      <th style={{ width: '60px' }}>Photo</th>
                       <th>Name</th>
                       <th>Email</th>
                       <th>Status</th>
@@ -2434,6 +3060,39 @@ export default function AdminPortalPage() {
                   <tbody>
                     {participants.map((p) => (
                       <tr key={p.id}>
+                        <td>
+                          {p.profilePicture ? (
+                            <img
+                              src={p.profilePicture}
+                              alt={p.name}
+                              style={{
+                                width: '40px',
+                                height: '40px',
+                                borderRadius: '50%',
+                                objectFit: 'cover',
+                                border: '1px solid var(--ln)',
+                                display: 'block',
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: '40px',
+                                height: '40px',
+                                borderRadius: '50%',
+                                background: 'var(--gd)',
+                                border: '1px solid var(--gf)',
+                                color: '#34f5c5',
+                                display: 'grid',
+                                placeItems: 'center',
+                                fontWeight: 700,
+                                fontSize: '13px',
+                              }}
+                            >
+                              {p.avatarInitials || (p.name ? p.name.slice(0, 2).toUpperCase() : 'PA')}
+                            </div>
+                          )}
+                        </td>
                         <td>
                           <b>{p.name}</b>
                         </td>
@@ -2485,66 +3144,422 @@ export default function AdminPortalPage() {
             </div>
           )}
 
-          {/* ================= MODULE 5: FINALISTS (IN PEOPLE SECTION) ================= */}
-          {currentMod.k === 'Finalists' && (() => {
-            const rawFinalists = nominations
-              .filter((n) => n.status === 'FINALIST' || n.status === 'WINNER')
-              .slice(0, 3);
+          {/* ================= MODULE: TEAM MANAGEMENT ================= */}
+          {currentMod.k === 'Teams' && (() => {
+            const getTeamMembersList = (t: any) => {
+              const members: any[] = [...(t.members || [])];
+              const leaderInMembers = members.some((m: any) => m.userId === t.leaderId || m.user?.id === t.leaderId);
+              if (!leaderInMembers && t.leader) {
+                members.unshift({
+                  id: `lead-${t.id}`,
+                  role: 'Leader',
+                  joinedAt: t.createdAt,
+                  user: t.leader,
+                });
+              }
+              return members;
+            };
 
-            const finalists = rawFinalists.length >= 3 ? rawFinalists : [
-              {
-                id: 'f1',
-                nomineeTitle: 'Checkout, simplified',
-                nomineeName: 'Meera N.',
-                voteCount: 149,
-                submission: { publishedScore: 96, code: 'SUB-1024', demoUrl: 'https://figma.com/proto/checkout-simplified' },
-                rank: 1,
-                status: 'WINNER',
-                challenge: { title: 'E-Commerce UX Redesign' },
-                recommendNotes: 'Superb visual clarity, deliberate component hierarchy, and zero clutter in checkout flow.',
-              },
-              {
-                id: 'f2',
-                nomineeTitle: 'Wayfinder Travel Dashboard',
-                nomineeName: 'Meera N.',
-                voteCount: 98,
-                submission: { publishedScore: 93, code: 'SUB-5390', demoUrl: 'https://figma.com/proto/wayfinder-dashboard' },
-                rank: 2,
-                status: 'FINALIST',
-                challenge: { title: 'Mobile App Redesign' },
-                recommendNotes: 'Excellent information design, responsive layouts, and intuitive itinerary builder.',
-              },
-              {
-                id: 'f3',
-                nomineeTitle: 'VitalSync Health Tracker',
-                nomineeName: 'Anjali R.',
-                voteCount: 65,
-                submission: { publishedScore: 89, code: 'SUB-1031', demoUrl: 'https://figma.com/proto/vitalsync-preview' },
-                rank: 3,
-                status: 'FINALIST',
-                challenge: { title: 'Fintech & Health Experience' },
-                recommendNotes: 'Clean telemetry visualization, accessible high contrast, and smooth tele-health scheduling.',
-              },
-            ];
+            const enrichedTeams = teams.map((t: any) => {
+              const members = getTeamMembersList(t);
+              const isReady = members.length >= 2;
+              return {
+                ...t,
+                computedMembers: members,
+                isReady,
+              };
+            });
 
-            const totalVotes = finalists.reduce((sum, f) => sum + (f.voteCount || 0), 0) || 1;
-            const winner = [...finalists].sort((a, b) => (b.voteCount || 0) - (a.voteCount || 0))[0];
+            const totalTeams = enrichedTeams.length;
+            const readyTeams = enrichedTeams.filter((t) => t.isReady).length;
+            const formingTeams = enrichedTeams.filter((t) => !t.isReady).length;
+            const totalMembers = enrichedTeams.reduce((acc, t) => acc + t.computedMembers.length, 0);
+
+            const filteredTeams = enrichedTeams.filter((t: any) => {
+              const q = teamSearchQuery.trim().toLowerCase();
+              const matchesSearch = !q ||
+                t.name?.toLowerCase().includes(q) ||
+                t.code?.toLowerCase().includes(q) ||
+                t.leader?.name?.toLowerCase().includes(q) ||
+                t.leader?.email?.toLowerCase().includes(q) ||
+                t.challenge?.title?.toLowerCase().includes(q) ||
+                t.hackathon?.title?.toLowerCase().includes(q);
+
+              if (!matchesSearch) return false;
+              if (teamFilterStatus === 'READY') return t.isReady;
+              if (teamFilterStatus === 'FORMING') return !t.isReady;
+              return true;
+            });
 
             return (
               <div>
+                {/* Stats Summary Bar */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: '14px',
+                    marginBottom: '20px',
+                  }}
+                >
+                  <div style={{ background: 'var(--p)', border: '1px solid var(--ln)', borderRadius: '8px', padding: '16px' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--mu)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total Teams</div>
+                    <div style={{ fontSize: '26px', fontWeight: 700, color: '#fff', marginTop: '4px' }}>{totalTeams}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--mu)', marginTop: '2px' }}>Created across platform</div>
+                  </div>
+                  <div style={{ background: 'var(--p)', border: '1px solid var(--ln)', borderRadius: '8px', padding: '16px' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--mu)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total Members</div>
+                    <div style={{ fontSize: '26px', fontWeight: 700, color: '#fff', marginTop: '4px' }}>{totalMembers}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--mu)', marginTop: '2px' }}>Active in all teams</div>
+                  </div>
+                </div>
+
+                {/* Search & Filter Toolbar */}
+                <div
+                  className="bar"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 300px' }}>
+                    <input
+                      type="text"
+                      placeholder="Search by team name, code, leader, challenge..."
+                      value={teamSearchQuery}
+                      onChange={(e) => setTeamSearchQuery(e.target.value)}
+                      style={{
+                        width: '100%',
+                        maxWidth: '420px',
+                        background: 'var(--bg)',
+                        border: '1px solid var(--ln)',
+                        borderRadius: '6px',
+                        padding: '8px 12px',
+                        color: 'var(--tx)',
+                        fontSize: '13px',
+                      }}
+                    />
+                    {teamSearchQuery && (
+                      <button
+                        className="btn s xs"
+                        onClick={() => setTeamSearchQuery('')}
+                        style={{ padding: '6px 10px' }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <button
+                      className={`btn s xs ${teamFilterStatus === 'ALL' ? 'on' : ''}`}
+                      onClick={() => setTeamFilterStatus('ALL')}
+                      style={teamFilterStatus === 'ALL' ? { borderColor: 'var(--gf)', color: '#34f5c5' } : {}}
+                    >
+                      All ({totalTeams})
+                    </button>
+                    <button
+                      className={`btn s xs ${teamFilterStatus === 'READY' ? 'on' : ''}`}
+                      onClick={() => setTeamFilterStatus('READY')}
+                      style={teamFilterStatus === 'READY' ? { borderColor: 'var(--gf)', color: '#34f5c5' } : {}}
+                    >
+                      Ready ({readyTeams})
+                    </button>
+                    <button
+                      className={`btn s xs ${teamFilterStatus === 'FORMING' ? 'on' : ''}`}
+                      onClick={() => setTeamFilterStatus('FORMING')}
+                      style={teamFilterStatus === 'FORMING' ? { borderColor: '#fbbf24', color: '#fbbf24' } : {}}
+                    >
+                      Forming ({formingTeams})
+                    </button>
+                  </div>
+                </div>
+
+                {/* Teams List Table */}
+                <div className="tw">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '90px' }}>Code</th>
+                        <th>Team Name</th>
+                        <th>Leader</th>
+                        <th>Members</th>
+                        <th>Associated Competition</th>
+                        <th>Readiness Status</th>
+                        <th>Created</th>
+                        <th style={{ textAlign: 'right', width: '130px' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredTeams.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--mu)' }}>
+                            {teamSearchQuery || teamFilterStatus !== 'ALL'
+                              ? 'No teams match your search or filter.'
+                              : 'No teams created yet.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredTeams.map((t: any) => {
+                          const members = t.computedMembers || [];
+                          return (
+                            <tr
+                              key={t.id}
+                              style={{ cursor: 'pointer' }}
+                              onClick={() => setSelectedTeamForDetails(t)}
+                              title="Click to view full team details"
+                            >
+                              <td>
+                                <span
+                                  style={{
+                                    fontFamily: 'monospace',
+                                    fontWeight: 700,
+                                    fontSize: '12px',
+                                    padding: '2px 7px',
+                                    background: 'var(--p)',
+                                    border: '1px solid var(--ln)',
+                                    borderRadius: '4px',
+                                    color: '#34f5c5',
+                                  }}
+                                >
+                                  {t.code}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                  <b style={{ color: 'var(--tx)', fontSize: '14px' }}>{t.name}</b>
+                                  {t.description && (
+                                    <span
+                                      style={{
+                                        fontSize: '12px',
+                                        color: 'var(--mu)',
+                                        maxWidth: '260px',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {t.description}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                  {t.leader?.profilePicture ? (
+                                    <img
+                                      src={t.leader.profilePicture}
+                                      alt={t.leader.name || 'Leader'}
+                                      style={{
+                                        width: '32px',
+                                        height: '32px',
+                                        borderRadius: '50%',
+                                        objectFit: 'cover',
+                                        border: '1px solid var(--ln)',
+                                        flexShrink: 0,
+                                      }}
+                                    />
+                                  ) : (
+                                    <div
+                                      style={{
+                                        width: '32px',
+                                        height: '32px',
+                                        borderRadius: '50%',
+                                        background: 'var(--gd)',
+                                        border: '1px solid var(--gf)',
+                                        color: '#34f5c5',
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        fontWeight: 700,
+                                        fontSize: '12px',
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {t.leader?.avatarInitials || (t.leader?.name ? t.leader.name.slice(0, 2).toUpperCase() : 'TL')}
+                                    </div>
+                                  )}
+                                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span style={{ fontWeight: 600, fontSize: '13px' }}>{t.leader?.name || 'Leader'}</span>
+                                    <span style={{ fontSize: '11px', color: 'var(--mu)' }}>{t.leader?.email || '—'}</span>
+                                  </div>
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <div style={{ display: 'flex', marginLeft: '6px' }}>
+                                    {members.slice(0, 4).map((m: any, idx: number) => {
+                                      const u = m.user || {};
+                                      return (
+                                        <div
+                                          key={m.id || idx}
+                                          title={`${u.name || 'Member'} (${m.role || 'Member'})`}
+                                          style={{
+                                            marginLeft: idx > 0 ? '-8px' : '0',
+                                            zIndex: 5 - idx,
+                                          }}
+                                        >
+                                          {u.profilePicture ? (
+                                            <img
+                                              src={u.profilePicture}
+                                              alt={u.name || 'Member'}
+                                              style={{
+                                                width: '28px',
+                                                height: '28px',
+                                                borderRadius: '50%',
+                                                objectFit: 'cover',
+                                                border: '2px solid var(--bg)',
+                                                display: 'block',
+                                              }}
+                                            />
+                                          ) : (
+                                            <div
+                                              style={{
+                                                width: '28px',
+                                                height: '28px',
+                                                borderRadius: '50%',
+                                                background: 'var(--gd)',
+                                                border: '2px solid var(--bg)',
+                                                color: '#34f5c5',
+                                                display: 'grid',
+                                                placeItems: 'center',
+                                                fontWeight: 700,
+                                                fontSize: '10px',
+                                              }}
+                                            >
+                                              {u.avatarInitials || (u.name ? u.name.slice(0, 2).toUpperCase() : 'M')}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--mu)' }}>
+                                    {members.length} / 4
+                                  </span>
+                                </div>
+                              </td>
+                              <td>
+                                {t.challenge ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span style={{ fontSize: '11px', color: '#34f5c5', fontWeight: 600 }}>Challenge</span>
+                                    <span style={{ fontSize: '13px' }}>{t.challenge.title}</span>
+                                  </div>
+                                ) : t.hackathon ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span style={{ fontSize: '11px', color: '#93c5fd', fontWeight: 600 }}>Hackathon</span>
+                                    <span style={{ fontSize: '13px' }}>{t.hackathon.title}</span>
+                                  </div>
+                                ) : (
+                                  <span style={{ color: 'var(--mu)', fontSize: '12px' }}>Open Platform Team</span>
+                                )}
+                              </td>
+                              <td>
+                                {t.isReady ? (
+                                  <span className="bd ok" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34f5c5' }}></span>
+                                    Ready ({members.length} members)
+                                  </span>
+                                ) : (
+                                  <span className="bd wa" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#fbbf24' }}></span>
+                                    Needs ≥2 members
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ fontSize: '12px', color: 'var(--mu)' }}>
+                                {t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '—'}
+                              </td>
+                              <td style={{ textAlign: 'right' }}>
+                                <button
+                                  className="btn s xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedTeamForDetails(t);
+                                  }}
+                                  style={{ whiteSpace: 'nowrap' }}
+                                >
+                                  View Details →
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ================= MODULE 5: FINALISTS (IN PEOPLE SECTION) ================= */}
+          {currentMod.k === 'Finalists' && (() => {
+            const rawFinalists = nominations
+              .filter((n) => n.status === 'FINALIST' || n.status === 'WINNER');
+            const standings = evaluateWinnerStandings(rawFinalists);
+            const finalists = standings.sortedContenders.map((c) => c.nomination);
+
+            const totalVotes = finalists.reduce((sum, f) => sum + (f.voteCount || 0), 0);
+            const winner = standings.unresolvedTie
+              ? null
+              : (finalists.find((f) => f.status === 'WINNER') || standings.winner?.nomination || null);
+
+            return (
+              <div>
+                {/* Unresolved Tie or Tie-Break Banner */}
+                {standings.unresolvedTie && (
+                  <div
+                    style={{
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      border: '1px solid rgba(239, 68, 68, 0.45)',
+                      borderRadius: '12px',
+                      padding: '14px 18px',
+                      marginBottom: '18px',
+                    }}
+                  >
+                    <b style={{ color: '#fca5a5', display: 'block', marginBottom: '4px' }}>
+                      ⚠️ Unresolved Tie Detected — Admin Review Required
+                    </b>
+                    <p style={{ margin: 0, fontSize: '13px', color: '#fecaca' }}>
+                      {standings.tieReason}
+                    </p>
+                  </div>
+                )}
+                {!standings.unresolvedTie && standings.tieBrokenByEvaluation && standings.tieReason && (
+                  <div
+                    style={{
+                      background: 'rgba(52, 245, 197, 0.08)',
+                      border: '1px solid rgba(52, 245, 197, 0.35)',
+                      borderRadius: '12px',
+                      padding: '12px 18px',
+                      marginBottom: '18px',
+                      fontSize: '13px',
+                      color: '#b9e2cb',
+                    }}
+                  >
+                    ⚖️ <b>Evaluation-Mark Tie-Breaker Applied:</b> {standings.tieReason}
+                  </div>
+                )}
+
                 {/* Stats Metric Strip */}
                 <div className="stats">
                   <div>
-                    <b style={{ color: '#34f5c5' }}>3 Finalists</b>
-                    <span>Top Rubric Scores</span>
+                    <b style={{ color: '#34f5c5' }}>{finalists.length} Finalist{finalists.length === 1 ? '' : 's'}</b>
+                    <span>Selected for Public Voting</span>
                   </div>
                   <div>
                     <b style={{ color: '#34f5c5' }}>{totalVotes} Votes</b>
                     <span>Public Community Tally</span>
                   </div>
                   <div>
-                    <b style={{ color: '#34f5c5' }}>{winner?.nomineeTitle || 'Checkout, simplified'}</b>
-                    <span>Selected Winner (1st Place)</span>
+                    <b style={{ color: standings.unresolvedTie ? '#fca5a5' : '#34f5c5' }}>
+                      {standings.unresolvedTie ? 'Unresolved Tie' : (winner?.nomineeTitle || '—')}
+                    </b>
+                    <span>{standings.unresolvedTie ? 'Requires Admin Review' : 'Leading / Selected Winner'}</span>
                   </div>
                   <div>
                     <b>100% Online</b>
@@ -2574,42 +3589,28 @@ export default function AdminPortalPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span style={{ fontSize: '20px' }}>🏆</span>
                           <h2 style={{ margin: 0, fontSize: '18px', color: '#fff', fontWeight: 600 }}>
-                            People / Top 3 Finalists &amp; Public Voting Tally
+                            Finalists &amp; Public Voting Tally
                           </h2>
                           <span className="bd ok" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
                             Community Voting Active
                           </span>
                         </div>
-                        <p style={{ color: 'var(--mu)', margin: '6px 0 0', fontSize: '13px', maxWidth: '82ch' }}>
-                          Strict platform policy: prizes are never awarded to every participant. Only the <b>Top 3 highest scores</b> from rubric evaluations are qualified for public voting. The community determines the ultimate winner through 100% anonymous, merit-based voting.
-                        </p>
-                      </div>
-                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        <button
-                          className="btn"
-                          onClick={handlePublishTop3ForVoting}
-                          style={{ background: '#2f9e63', color: '#fff', fontSize: '13px' }}
-                        >
-                          🔄 Refresh / Publish Top 3
-                        </button>
-                        <a
-                          className="btn s"
-                          href="/public#voting"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ fontSize: '13px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                        >
-                          🌐 Public Voting Portal ↗
-                        </a>
                       </div>
                     </div>
 
-                    {/* Top 3 Finalists Cards Grid */}
+                    {finalists.length === 0 ? (
+                      <div className="pn" style={{ padding: '40px', textAlign: 'center', color: 'var(--mu)' }}>
+                        No finalists selected yet. Evaluate submissions and mark contenders as Finalist to display them here and on Public Voting.
+                      </div>
+                    ) : (
+                      <>
+                    {/* Finalists Cards Grid */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px', marginBottom: '28px' }}>
                       {finalists.map((f, idx) => {
-                        const votePct = Math.round(((f.voteCount || 0) / totalVotes) * 100);
-                        const isWinner = winner && winner.id === f.id;
-                        const rankLabel = idx === 0 ? '🥇 1st Place (Vote Leader)' : idx === 1 ? '🥈 2nd Place Contender' : '🥉 3rd Place Contender';
+                        const votePct = totalVotes > 0 ? Math.round(((f.voteCount || 0) / totalVotes) * 100) : 0;
+                        const isWinner = winner && winner.id === f.id && (f.status === 'WINNER' || totalVotes > 0);
+                        const rankLabel = idx === 0 ? '🥇 #1 Contender' : idx === 1 ? '🥈 #2 Contender' : idx === 2 ? '🥉 #3 Contender' : `Finalist #${idx + 1}`;
+                        const evalScore = getSubmissionScore(f.submissionId, f.submission);
 
                         return (
                           <div
@@ -2641,15 +3642,15 @@ export default function AdminPortalPage() {
                                     fontWeight: 600,
                                   }}
                                 >
-                                  Score: {f.submission?.publishedScore || (96 - idx * 3)}/100
+                                  Score: {evalScore !== null ? `${evalScore}/100` : '—'}
                                 </span>
                               </div>
 
                               <h3 style={{ margin: '0 0 6px', fontSize: '18px', color: '#fff' }}>
-                                {f.nomineeTitle}
+                                {f.nomineeTitle || f.submission?.title}
                               </h3>
                               <p style={{ color: 'var(--mu)', fontSize: '13px', margin: '0 0 14px' }}>
-                                Participant: <b style={{ color: '#e6ece8' }}>{f.nomineeName}</b> · Code: <code style={{ color: '#34f5c5' }}>{f.submission?.code || `SUB-102${idx + 1}`}</code>
+                                Participant: <b style={{ color: '#e6ece8' }}>{f.nomineeName || f.submission?.user?.name}</b> · Code: <code style={{ color: '#34f5c5' }}>{f.submission?.code || '—'}</code>
                               </p>
 
                               {/* Vote Percentage Box */}
@@ -2677,7 +3678,7 @@ export default function AdminPortalPage() {
                               </div>
 
                               <p style={{ color: 'var(--mu)', fontSize: '12px', lineHeight: 1.5, margin: '0 0 14px' }}>
-                                {f.recommendNotes || 'Selected as top 3 finalist based on rubric marks and technical craft.'}
+                                {f.recommendNotes || f.submission?.publishedFeedback || 'Selected as finalist for public community voting.'}
                               </p>
                             </div>
 
@@ -2686,17 +3687,12 @@ export default function AdminPortalPage() {
                                 className="btn s"
                                 style={{ flex: 1, fontSize: '12.5px', justifyContent: 'center' }}
                                 onClick={() => {
-                                  const sub = submissions.find((s) => s.id === f.submissionId || s.code === f.submission?.code);
-                                  if (sub) {
-                                    handleSelectSubForEval(sub);
-                                    const subIdx = MODULES.findIndex((m) => m.k === 'Submissions');
-                                    if (subIdx !== -1) {
-                                      setCurModule(subIdx);
-                                      setCurTab(0);
-                                    }
-                                  } else {
-                                    showToast(`Viewing evaluation details for ${f.nomineeTitle}`);
-                                  }
+                                  setModalState({
+                                    isOpen: true,
+                                    title: `Rubric Scoring Breakdown · ${f.nomineeTitle || f.submission?.title}`,
+                                    type: 'view_evaluation',
+                                    data: getNominationEvalData(f),
+                                  });
                                 }}
                               >
                                 View Rubric Marks
@@ -2718,7 +3714,7 @@ export default function AdminPortalPage() {
                       })}
                     </div>
 
-                    {/* Table of Top 3 Finalists */}
+                    {/* Table of Finalists */}
                     <div className="pn">
                       <div className="bar" style={{ justifyContent: 'space-between', marginBottom: '14px' }}>
                         <h3 style={{ fontSize: '15px', margin: 0 }}>Detailed Finalist Standings</h3>
@@ -2742,28 +3738,29 @@ export default function AdminPortalPage() {
                           </thead>
                           <tbody>
                             {finalists.map((f, idx) => {
-                              const votePct = Math.round(((f.voteCount || 0) / totalVotes) * 100);
-                              const isWinner = winner && winner.id === f.id;
+                              const votePct = totalVotes > 0 ? Math.round(((f.voteCount || 0) / totalVotes) * 100) : 0;
+                              const isWinner = winner && winner.id === f.id && (f.status === 'WINNER' || totalVotes > 0);
+                              const evalScore = getSubmissionScore(f.submissionId, f.submission);
                               return (
                                 <tr key={f.id || idx}>
                                   <td>
                                     <span style={{ fontWeight: 600, color: isWinner ? '#34f5c5' : 'var(--tx)' }}>
-                                      {idx === 0 ? '🥇 #1' : idx === 1 ? '🥈 #2' : '🥉 #3'}
+                                      #{idx + 1}
                                     </span>
                                   </td>
                                   <td>
-                                    <b>{f.nomineeTitle}</b>
-                                    <small style={{ color: 'var(--mu)', display: 'block' }}>{f.submission?.code || 'SUB-1024'}</small>
+                                    <b>{f.nomineeTitle || f.submission?.title}</b>
+                                    <small style={{ color: 'var(--mu)', display: 'block' }}>{f.submission?.code || '—'}</small>
                                   </td>
                                   <td>
-                                    <span>{f.nomineeName}</span>
+                                    <span>{f.nomineeName || f.submission?.user?.name}</span>
                                     <small style={{ color: 'var(--mu)', display: 'block' }}>Identity hidden from public voters</small>
                                   </td>
                                   <td>
-                                    <span>{f.challenge?.title || 'Design & Engineering Challenge'}</span>
+                                    <span>{f.submission?.challenge?.title || f.submission?.hackathon?.title || f.category?.name || 'Competition'}</span>
                                   </td>
                                   <td>
-                                    <b style={{ color: '#34f5c5' }}>{f.submission?.publishedScore || (96 - idx * 3)}/100</b>
+                                    <b style={{ color: '#34f5c5' }}>{evalScore !== null ? `${evalScore}/100` : '—'}</b>
                                   </td>
                                   <td>
                                     <b>{f.voteCount || 0}</b>
@@ -2778,7 +3775,7 @@ export default function AdminPortalPage() {
                                   </td>
                                   <td>
                                     <span className={`bd ${isWinner ? 'ok' : ''}`}>
-                                      {isWinner ? 'Winner' : 'Finalist'}
+                                      {f.status === 'WINNER' ? 'Winner' : 'Finalist'}
                                     </span>
                                   </td>
                                 </tr>
@@ -2788,13 +3785,19 @@ export default function AdminPortalPage() {
                         </table>
                       </div>
                     </div>
+                      </>
+                    )}
                   </div>
                 )}
 
                 {/* Subtab 1: Winner & Community Choice */}
                 {curTab === 1 && (
                   <div>
-                    {winner && (
+                    {!winner ? (
+                      <div className="pn" style={{ padding: '40px', textAlign: 'center', color: 'var(--mu)' }}>
+                        No finalists or winner records available yet.
+                      </div>
+                    ) : (
                       <div
                         style={{
                           background: 'var(--p)',
@@ -2824,47 +3827,76 @@ export default function AdminPortalPage() {
                             <div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                 <span style={{ color: '#34f5c5', fontWeight: 600, fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                  Selected Grand Winner (Chosen by Public Voting)
+                                  {winner.status === 'WINNER' ? 'Selected Grand Winner (Chosen by Public Voting)' : 'Current Community Vote Leader'}
                                 </span>
                                 <span className="bd ok">
-                                  1st Place Champion
+                                  {winner.status === 'WINNER' ? 'Confirmed Winner' : 'Finalist'}
                                 </span>
                               </div>
                               <h1 style={{ margin: '6px 0 4px', fontSize: '24px', color: '#fff' }}>
-                                {winner.nomineeTitle}
+                                {winner.nomineeTitle || winner.submission?.title}
                               </h1>
                               <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px' }}>
-                                Created by <b>{winner.nomineeName}</b> · Challenge: <b>{winner.challenge?.title || 'E-Commerce UX Redesign'}</b> · Code: <code style={{ color: '#34f5c5' }}>{winner.submission?.code || 'SUB-1024'}</code>
+                                Created by <b>{winner.nomineeName || winner.submission?.user?.name}</b> · Competition: <b>{winner.submission?.challenge?.title || winner.submission?.hackathon?.title || winner.category?.name || 'Competition'}</b> · Code: <code style={{ color: '#34f5c5' }}>{winner.submission?.code || '—'}</code>
                               </p>
                             </div>
                           </div>
                           <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: '32px', fontWeight: 700, color: '#34f5c5', lineHeight: 1 }}>
-                              {Math.round(((winner.voteCount || 0) / totalVotes) * 100)}%
+                              {totalVotes > 0 ? Math.round(((winner.voteCount || 0) / totalVotes) * 100) : 0}%
                             </div>
                             <span style={{ fontSize: '12.5px', color: 'var(--mu)', marginTop: '4px', display: 'block' }}>
-                              {winner.voteCount || 149} verified community votes
+                              {winner.voteCount || 0} verified community votes
                             </span>
                           </div>
                         </div>
 
                         <div className="strip" style={{ marginTop: '20px', background: 'var(--p2)', borderColor: 'var(--ln)' }}>
                           <div>
-                            <b>{winner.submission?.publishedScore || 96}/100</b>
+                            <b>{(() => { const s = getSubmissionScore(winner.submissionId, winner.submission); return s !== null ? `${s}/100` : '—'; })()}</b>
                             <span>Evaluation Score</span>
                           </div>
                           <div>
-                            <b style={{ color: '#34f5c5' }}>{winner.voteCount || 149}</b>
+                            <b style={{ color: '#34f5c5' }}>{winner.voteCount || 0}</b>
                             <span>Total Public Votes</span>
                           </div>
                           <div>
-                            <b style={{ color: '#34f5c5' }}>{Math.round(((winner.voteCount || 0) / totalVotes) * 100)}%</b>
+                            <b style={{ color: '#34f5c5' }}>{totalVotes > 0 ? Math.round(((winner.voteCount || 0) / totalVotes) * 100) : 0}%</b>
                             <span>Community Vote Share</span>
                           </div>
                           <div>
                             <b>100% Online</b>
                             <span>Platform Policy</span>
                           </div>
+                        </div>
+
+                        {/* Winner Actions: Live Prototype & View Rubric Marks */}
+                        <div style={{ display: 'flex', gap: '12px', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--ln)', flexWrap: 'wrap' }}>
+                          <button
+                            className="btn s"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            onClick={() => {
+                              setModalState({
+                                isOpen: true,
+                                title: `Rubric Scoring Breakdown · ${winner.nomineeTitle || winner.submission?.title}`,
+                                type: 'view_evaluation',
+                                data: getNominationEvalData(winner),
+                              });
+                            }}
+                          >
+                            <span>📋</span> View Rubric Marks
+                          </button>
+                          {winner.submission?.demoUrl && (
+                            <a
+                              className="btn"
+                              href={winner.submission.demoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ background: 'var(--g)', color: '#fff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+                            >
+                              <span>🎨</span> Winner&apos;s Prototype ↗
+                            </a>
+                          )}
                         </div>
                       </div>
                     )}
@@ -2916,12 +3948,9 @@ export default function AdminPortalPage() {
                 <div>
                   {!selectedSubForEval ? (
                     <div>
-                      <div className="bar" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <div className="bar" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
-                          <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 4px' }}>Assigned submissions</h2>
-                          <p style={{ color: 'var(--mu)', margin: 0, fontSize: '13px' }}>
-                            Submissions assigned and queued for evaluation. Admin can inspect deliverables, award rubric scores, and shortlist best works.
-                          </p>
+                          <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>Assigned submissions</h2>
                         </div>
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <input
@@ -2942,20 +3971,40 @@ export default function AdminPortalPage() {
                         </div>
                       </div>
 
-                      <div className="dlg" style={{ padding: '12px 16px', margin: '14px 0', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <span style={{ fontSize: '18px' }}>⚖️</span>
-                        <span style={{ fontSize: '13px', color: '#c4d6cb' }}>
-                          <b>Universal Evaluation Authority:</b> As an Administrator, you can view all participants' submitted challenge materials, perform comprehensive rubric evaluations, and shortlist top entries for award recognition.
-                        </span>
-                      </div>
-
                       {/* Filter Chips */}
+                      {(() => {
+                        const isSubEvaluated = (s: any) => {
+                          const e = evaluations.find((ev) => ev.submissionId === s.id);
+                          return e?.status === 'SUBMITTED' || e?.status === 'COMPLETED' || s.status === 'EVALUATED';
+                        };
+                        const isSubDraft = (s: any) => {
+                          const e = evaluations.find((ev) => ev.submissionId === s.id);
+                          return !isSubEvaluated(s) && e?.status === 'DRAFT_SAVED';
+                        };
+                        const isSubPending = (s: any) => !isSubEvaluated(s) && !isSubDraft(s);
+
+                        const filteredSubs = submissions.filter((s) => {
+                          if (subSearch) {
+                            const q = subSearch.toLowerCase();
+                            const matchCode = s.code?.toLowerCase().includes(q);
+                            const matchTitle = s.title?.toLowerCase().includes(q);
+                            const matchUser = s.user?.name?.toLowerCase().includes(q);
+                            if (!matchCode && !matchTitle && !matchUser) return false;
+                          }
+                          if (subFilter === 'PENDING') return isSubPending(s);
+                          if (subFilter === 'DRAFT') return isSubDraft(s);
+                          if (subFilter === 'EVALUATED') return isSubEvaluated(s);
+                          return true;
+                        });
+
+                        return (
+                          <>
                       <div className="chips" style={{ marginBottom: '14px' }}>
                         {[
                           { id: 'ALL', label: `All ${submissions.length}` },
-                          { id: 'PENDING', label: `Pending review ${submissions.filter((s) => !evaluations.some((e) => e.submissionId === s.id && e.status === 'SUBMITTED')).length}` },
-                          { id: 'DRAFT', label: `Draft saved ${evaluations.filter((e) => e.status === 'DRAFT_SAVED').length}` },
-                          { id: 'EVALUATED', label: `Evaluated ${evaluations.filter((e) => e.status === 'SUBMITTED').length || submissions.filter((s) => s.status === 'EVALUATED').length}` },
+                          { id: 'PENDING', label: `Pending review ${submissions.filter(isSubPending).length}` },
+                          { id: 'DRAFT', label: `Draft saved ${submissions.filter(isSubDraft).length}` },
+                          { id: 'EVALUATED', label: `Evaluated ${submissions.filter(isSubEvaluated).length}` },
                         ].map((chip) => (
                           <button
                             key={chip.id}
@@ -2978,33 +4027,29 @@ export default function AdminPortalPage() {
                               <th>Evaluation Status</th>
                               <th>Score</th>
                               <th>Shortlist Tier</th>
-                              <th style={{ textAlign: 'right' }}>Actions</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {submissions
-                              .filter((s) => {
-                                if (subSearch) {
-                                  const q = subSearch.toLowerCase();
-                                  const matchCode = s.code?.toLowerCase().includes(q);
-                                  const matchTitle = s.title?.toLowerCase().includes(q);
-                                  const matchUser = s.user?.name?.toLowerCase().includes(q);
-                                  if (!matchCode && !matchTitle && !matchUser) return false;
-                                }
-                                const sEval = evaluations.find((e) => e.submissionId === s.id);
-                                if (subFilter === 'PENDING') return !sEval || sEval.status === 'PENDING_REVIEW' || sEval.status === 'IN_PROGRESS';
-                                if (subFilter === 'DRAFT') return sEval && sEval.status === 'DRAFT_SAVED';
-                                if (subFilter === 'EVALUATED') return (sEval && sEval.status === 'SUBMITTED') || s.status === 'EVALUATED';
-                                return true;
-                              })
-                              .map((s) => {
-                                const sEval = evaluations.find((e) => e.submissionId === s.id);
+                            {filteredSubs.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} style={{ textAlign: 'center', padding: '28px', color: 'var(--mu)' }}>
+                                  No submissions match the current filter.
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredSubs.map((s) => {
                                 const sNom = nominations.find((n) => n.submissionId === s.id);
-                                const isEval = sEval?.status === 'SUBMITTED' || s.status === 'EVALUATED';
-                                const isDraft = sEval?.status === 'DRAFT_SAVED';
+                                const isEval = isSubEvaluated(s);
+                                const isDraft = isSubDraft(s);
+                                const subScore = getSubmissionScore(s.id, s);
 
                                 return (
-                                  <tr key={s.id}>
+                                  <tr
+                                    key={s.id}
+                                    onClick={() => handleSelectSubForEval(s)}
+                                    style={{ cursor: 'pointer' }}
+                                    title="Click row to open submission & evaluate"
+                                  >
                                     <td>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                         <div
@@ -3028,17 +4073,17 @@ export default function AdminPortalPage() {
                                             {s.code} · {s.title}
                                           </b>
                                           <small style={{ color: 'var(--mu)', fontSize: '12px' }}>
-                                            {s.user?.name || 'Anonymous Participant'}
+                                            {s.user?.name || 'Anonymous Participant'} · {s.team ? `Team: ${s.team.name}` : 'Individual'}
                                           </small>
                                         </div>
                                       </div>
                                     </td>
                                     <td>
                                       <span style={{ fontSize: '13px' }}>
-                                        {s.challenge?.title || s.hackathon?.title || 'UI Redesign Challenge'}
+                                        {s.challenge?.title || s.hackathon?.title || 'Competition'}
                                       </span>
                                       <small style={{ display: 'block', color: 'var(--mu)', fontSize: '11.5px' }}>
-                                        {s.challenge?.categoryName || 'Design'}
+                                        {s.hackathon ? `Hackathon · ${s.team ? 'Team' : 'Individual'}` : `Challenge (${s.challenge?.categoryName || 'Design'}) · ${s.team ? 'Team' : 'Individual'}`}
                                       </small>
                                     </td>
                                     <td>
@@ -3052,7 +4097,7 @@ export default function AdminPortalPage() {
                                     </td>
                                     <td>
                                       <span style={{ fontSize: '12.5px', color: 'var(--mu)' }}>
-                                        {s.createdAt ? new Date(s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '14 Nov'}
+                                        {s.createdAt ? new Date(s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}
                                       </span>
                                     </td>
                                     <td>
@@ -3061,8 +4106,8 @@ export default function AdminPortalPage() {
                                       </span>
                                     </td>
                                     <td>
-                                      <b style={{ color: isEval ? '#34f5c5' : 'var(--mu)', fontSize: '13.5px' }}>
-                                        {sEval?.totalScore ? `${sEval.totalScore}/100` : s.publishedScore ? `${s.publishedScore}/100` : '—'}
+                                      <b style={{ color: subScore !== null ? '#34f5c5' : 'var(--mu)', fontSize: '13.5px' }}>
+                                        {subScore !== null ? `${subScore}/100` : '—'}
                                       </b>
                                     </td>
                                     <td>
@@ -3082,29 +4127,16 @@ export default function AdminPortalPage() {
                                         <span style={{ color: 'var(--mu)', fontSize: '12px' }}>—</span>
                                       )}
                                     </td>
-                                    <td style={{ textAlign: 'right' }}>
-                                      <div style={{ display: 'inline-flex', gap: '6px' }}>
-                                        <button
-                                          className="btn s xs"
-                                          style={{ background: 'var(--gf)', borderColor: 'var(--gf)', color: '#fff' }}
-                                          onClick={() => handleSelectSubForEval(s)}
-                                        >
-                                          {isEval ? 'Review / Edit' : 'Evaluate'}
-                                        </button>
-                                        <button
-                                          className="btn s xs"
-                                          onClick={() => setModalState({ isOpen: true, title: `Shortlist ${s.code}`, type: 'quick_shortlist', data: s })}
-                                        >
-                                          Shortlist
-                                        </button>
-                                      </div>
-                                    </td>
                                   </tr>
                                 );
-                              })}
+                              })
+                            )}
                           </tbody>
                         </table>
                       </div>
+                          </>
+                        );
+                      })()}
                     </div>
                   ) : (
                     /* SUBMISSION DETAIL & RUBRIC EVALUATION VIEW (Parity with Judge Portal) */
@@ -3130,62 +4162,302 @@ export default function AdminPortalPage() {
                         {/* LEFT COLUMN: Deliverables & Inspection */}
                         <div>
                           <div className="pn" style={{ overflow: 'hidden' }}>
-                            <div className="view">
-                              <div style={{ textAlign: 'center', zIndex: 2, padding: '20px' }}>
-                                <div style={{ fontSize: '38px', marginBottom: '8px' }}>🎨</div>
-                                <h3 style={{ margin: '0 0 6px', color: '#fff' }}>
-                                  {selectedSubForEval.title}
-                                </h3>
-                                <p style={{ color: 'var(--mu)', fontSize: '13px', margin: '0 0 16px' }}>
-                                  {selectedSubForEval.code} · By {selectedSubForEval.user?.name || 'Participant'}
-                                </p>
-                                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                                  {selectedSubForEval.demoUrl ? (
-                                    <a
-                                      href={selectedSubForEval.demoUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="btn s xs"
-                                      style={{ background: 'var(--gf)', color: '#fff', borderColor: 'var(--gf)' }}
-                                    >
-                                      Open Live Prototype ↗
-                                    </a>
-                                  ) : (
-                                    <button
-                                      className="btn s xs"
-                                      onClick={() => showToast('Previewing interactive prototype')}
-                                      style={{ background: 'var(--gf)', color: '#fff' }}
-                                    >
-                                      Inspect Interactive View
-                                    </button>
-                                  )}
-                                  {selectedSubForEval.githubUrl && (
-                                    <a
-                                      href={selectedSubForEval.githubUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="btn s xs"
-                                    >
-                                      GitHub Source ↗
-                                    </a>
-                                  )}
-                                </div>
-                              </div>
+                            {/* Interactive Deliverable Preview Pane (Requirement 1: Functional Preview Tabs) */}
+                            <div className="view" style={{ minHeight: '340px', background: '#080d0a', position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '16px' }}>
+                              {(() => {
+                                const allFiles = selectedSubForEval.files || [];
+                                const isPdfItem = (f: any) =>
+                                  Boolean(
+                                    f.fileType?.toLowerCase().includes('pdf') ||
+                                      f.fileName?.toLowerCase().endsWith('.pdf') ||
+                                      f.fileUrl?.toLowerCase().startsWith('data:application/pdf')
+                                  );
+                                const imageFiles = allFiles.filter((f: any) => !isPdfItem(f) && !f.fileType?.toLowerCase().includes('video'));
+                                const imageList = imageFiles.length > 0
+                                  ? imageFiles.map((f: any) => f.fileUrl)
+                                  : (selectedSubForEval.thumbnailUrl ? [selectedSubForEval.thumbnailUrl] : ['/assets/images/sample_preview1.jpg', '/assets/images/sample_preview2.jpg']);
+
+                                const pdfFile = allFiles.find(isPdfItem);
+                                const pdfUrl = selectedSubForEval.pdfUrl || pdfFile?.fileUrl || null;
+                                const videoUrl = selectedSubForEval.videoUrl || null;
+                                const githubUrl = selectedSubForEval.githubUrl || null;
+
+                                if (activePreviewTab === 'images') {
+                                  const currentImg = imageList[activePreviewImgIdx] || imageList[0];
+                                  return (
+                                    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                                      <div style={{ position: 'relative', width: '100%', maxHeight: '240px', display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderRadius: '10px' }}>
+                                        <img
+                                          src={currentImg}
+                                          alt="Screenshot Preview"
+                                          style={{ maxWidth: '100%', maxHeight: '240px', objectFit: 'contain', borderRadius: '10px', boxShadow: '0 8px 24px rgba(0,0,0,0.6)' }}
+                                          onError={(e: any) => {
+                                            e.target.onerror = null;
+                                            e.target.src = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=60';
+                                          }}
+                                        />
+                                        <span style={{ position: 'absolute', bottom: '8px', right: '12px', background: 'rgba(0,0,0,0.75)', color: '#34f5c5', fontSize: '11px', padding: '3px 8px', borderRadius: '6px', fontWeight: 600 }}>
+                                          Image {activePreviewImgIdx + 1} of {imageList.length}
+                                        </span>
+                                      </div>
+
+                                      {/* Thumbnail Selector Strip if multiple */}
+                                      {imageList.length > 1 && (
+                                        <div style={{ display: 'flex', gap: '8px', marginTop: '12px', overflowX: 'auto', maxWidth: '100%', padding: '4px' }}>
+                                          {imageList.map((img: string, idx: number) => (
+                                            <button
+                                              key={idx}
+                                              onClick={() => setActivePreviewImgIdx(idx)}
+                                              style={{
+                                                border: activePreviewImgIdx === idx ? '2px solid #34f5c5' : '1px solid rgba(255,255,255,0.15)',
+                                                borderRadius: '6px',
+                                                padding: 0,
+                                                background: 'none',
+                                                cursor: 'pointer',
+                                                opacity: activePreviewImgIdx === idx ? 1 : 0.6,
+                                                width: '48px',
+                                                height: '32px',
+                                                overflow: 'hidden',
+                                                flexShrink: 0,
+                                              }}
+                                            >
+                                              <img src={img} alt="thumb" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      <div style={{ marginTop: '10px' }}>
+                                        <a
+                                          href={currentImg}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="btn s xs"
+                                          style={{ fontSize: '11.5px', padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                        >
+                                          🔍 Open High-Res Full Image ↗
+                                        </a>
+                                      </div>
+                                    </div>
+                                  );
+                                }
+
+                                if (activePreviewTab === 'pdf') {
+                                  const pdfName = pdfFile?.fileName || 'Presentation_Deck.pdf';
+                                  return (
+                                    <div style={{ width: '100%', textAlign: 'center', padding: showEmbeddedPdf && pdfUrl ? '8px' : '24px 16px' }}>
+                                      {showEmbeddedPdf && pdfUrl ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
+                                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                            <span style={{ fontSize: '12.5px', color: '#e6ece8', fontWeight: 600 }}>
+                                              📄 {pdfName}
+                                            </span>
+                                            <div style={{ display: 'flex', gap: '8px' }}>
+                                              <button
+                                                type="button"
+                                                className="btn s xs"
+                                                onClick={() =>
+                                                  setModalState({
+                                                    isOpen: true,
+                                                    title: `Presentation Deck · ${pdfName}`,
+                                                    type: 'view_pdf',
+                                                    data: { pdfUrl, fileName: pdfName },
+                                                  })
+                                                }
+                                              >
+                                                Expand Fullscreen ↗
+                                              </button>
+                                              <a
+                                                href={pdfUrl}
+                                                download={pdfName}
+                                                className="btn s xs"
+                                                style={{ textDecoration: 'none' }}
+                                              >
+                                                Download PDF
+                                              </a>
+                                              <button
+                                                type="button"
+                                                className="btn s xs"
+                                                onClick={() => setShowEmbeddedPdf(false)}
+                                              >
+                                                Close Preview
+                                              </button>
+                                            </div>
+                                          </div>
+                                          <iframe
+                                            src={pdfUrl}
+                                            title={pdfName}
+                                            style={{
+                                              width: '100%',
+                                              height: '360px',
+                                              border: '1px solid var(--ln)',
+                                              borderRadius: '8px',
+                                              background: '#fff',
+                                            }}
+                                          />
+                                        </div>
+                                      ) : (
+                                        <div style={{ maxWidth: '460px', margin: '0 auto' }}>
+                                          <div style={{ fontSize: '46px', marginBottom: '10px', filter: 'drop-shadow(0 4px 12px rgba(239, 68, 68, 0.4))' }}>
+                                            📄
+                                          </div>
+                                          <h3 style={{ margin: '0 0 6px', color: '#fff', fontSize: '16px' }}>
+                                            Project Pitch Presentation &amp; Deck
+                                          </h3>
+                                          <p style={{ color: 'var(--mu)', fontSize: '13px', margin: '0 0 16px', lineHeight: 1.5 }}>
+                                            {pdfUrl
+                                              ? `Uploaded document: ${pdfName}`
+                                              : 'No PDF presentation deck was uploaded by the participant for this submission.'}
+                                          </p>
+                                          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                                            {pdfUrl ? (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  className="btn s"
+                                                  onClick={() => {
+                                                    setShowEmbeddedPdf(true);
+                                                    setModalState({
+                                                      isOpen: true,
+                                                      title: `Presentation Deck · ${pdfName}`,
+                                                      type: 'view_pdf',
+                                                      data: { pdfUrl, fileName: pdfName },
+                                                    });
+                                                  }}
+                                                  style={{ background: 'var(--gd)', borderColor: 'var(--gf)', color: '#34f5c5', fontWeight: 600, fontSize: '13px' }}
+                                                >
+                                                  📄 View Embedded Presentation Deck ↗
+                                                </button>
+                                                <a
+                                                  href={pdfUrl}
+                                                  download={pdfName}
+                                                  className="btn s"
+                                                  style={{ fontSize: '13px', textDecoration: 'none' }}
+                                                >
+                                                  ⬇ Download PDF
+                                                </a>
+                                              </>
+                                            ) : (
+                                              <span className="bd" style={{ fontSize: '12px', color: 'var(--mu)' }}>
+                                                No PDF file attached
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                }
+
+                                if (activePreviewTab === 'video') {
+                                  const isYouTube = videoUrl && (videoUrl.includes('youtube.com') || videoUrl.includes('youtu.be'));
+                                  let embedUrl = videoUrl;
+                                  if (isYouTube) {
+                                    const vId = videoUrl.includes('v=')
+                                      ? videoUrl.split('v=')[1]?.split('&')[0]
+                                      : videoUrl.split('youtu.be/')[1]?.split('?')[0];
+                                    if (vId) embedUrl = 'https://www.youtube.com/embed/' + vId;
+                                  }
+
+                                  return (
+                                    <div style={{ width: '100%', textAlign: 'center', padding: '16px' }}>
+                                      {videoUrl && isYouTube ? (
+                                        <div style={{ width: '100%', maxWidth: '480px', margin: '0 auto', aspectRatio: '16/9', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--ln)' }}>
+                                          <iframe
+                                            src={embedUrl}
+                                            title="Video Pitch"
+                                            style={{ width: '100%', height: '100%', border: 0 }}
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                            allowFullScreen
+                                          />
+                                        </div>
+                                      ) : videoUrl && (videoUrl.endsWith('.mp4') || videoUrl.endsWith('.webm')) ? (
+                                        <video
+                                          src={videoUrl}
+                                          controls
+                                          style={{ width: '100%', maxWidth: '480px', borderRadius: '10px', border: '1px solid var(--ln)' }}
+                                        />
+                                      ) : (
+                                        <div style={{ maxWidth: '440px', margin: '0 auto' }}>
+                                          <div style={{ fontSize: '46px', marginBottom: '10px' }}>🎬</div>
+                                          <h3 style={{ margin: '0 0 6px', color: '#fff', fontSize: '16px' }}>
+                                            Interactive Walkthrough &amp; Video Pitch
+                                          </h3>
+                                          <p style={{ color: 'var(--mu)', fontSize: '13px', margin: '0 0 16px' }}>
+                                            {videoUrl ? `Pitch Video URL: ${videoUrl}` : '2-minute product pitch detailing UX flows, responsive behaviors, and micro-interactions.'}
+                                          </p>
+                                          {videoUrl ? (
+                                            <a
+                                              href={videoUrl}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="btn"
+                                              style={{ background: '#2f9e63', color: '#fff', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                            >
+                                              ▶ Play Video Pitch ↗
+                                            </a>
+                                          ) : (
+                                            <button
+                                              className="btn s"
+                                              onClick={() => showToast('Playing demo video walkthrough')}
+                                              style={{ background: 'var(--gd)', color: '#34f5c5', borderColor: 'var(--gf)' }}
+                                            >
+                                              ▶ Play Demo Walkthrough ↗
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                }
+
+                                if (activePreviewTab === 'github') {
+                                  return (
+                                    <div style={{ textAlign: 'center', padding: '24px 16px', maxWidth: '460px' }}>
+                                      <div style={{ fontSize: '46px', marginBottom: '10px' }}>💻</div>
+                                      <h3 style={{ margin: '0 0 6px', color: '#fff', fontSize: '16px' }}>
+                                        GitHub Source Code Repository
+                                      </h3>
+                                      <p style={{ color: 'var(--mu)', fontSize: '13px', margin: '0 0 16px', lineHeight: 1.5 }}>
+                                        {githubUrl ? `Repository: ${githubUrl}` : 'Production-grade code repository containing complete codebase, commit history, and tests.'}
+                                      </p>
+                                      <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                                        {githubUrl ? (
+                                          <a
+                                            href={githubUrl}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="btn"
+                                            style={{ background: '#24292e', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                          >
+                                            <span>⚡</span> Open GitHub Repository ↗
+                                          </a>
+                                        ) : (
+                                          <button
+                                            className="btn s"
+                                            onClick={() => showToast('Reviewing linked repository branch: main')}
+                                            style={{ background: '#24292e', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
+                                          >
+                                            Inspect Repository Branch (main)
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                }
+
+                                return null;
+                              })()}
                             </div>
 
-                            <div style={{ padding: '12px 16px', background: 'var(--p)' }}>
-                              <div className="ft-chips">
-                                <button
-                                  className={activePreviewTab === 'design' ? 'on' : ''}
-                                  onClick={() => setActivePreviewTab('design')}
-                                >
-                                  Design file
-                                </button>
+                            {/* Requirement 1.1: Removed "Design file" and "Live demo" texts/buttons. Only functional deliverables */}
+                            <div style={{ padding: '12px 16px', background: 'var(--p)', borderTop: '1px solid var(--ln)' }}>
+                              <div className="ft-chips" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                 <button
                                   className={activePreviewTab === 'images' ? 'on' : ''}
                                   onClick={() => setActivePreviewTab('images')}
                                 >
-                                  Screenshots {selectedSubForEval.files?.length || 4}
+                                  Screenshots {(selectedSubForEval.files || []).filter((f: any) => !f.fileType?.includes('pdf') && !f.fileName?.endsWith('.pdf')).length || (selectedSubForEval.files?.length ? selectedSubForEval.files.length : 2)}
                                 </button>
                                 <button
                                   className={activePreviewTab === 'pdf' ? 'on' : ''}
@@ -3204,12 +4476,6 @@ export default function AdminPortalPage() {
                                   onClick={() => setActivePreviewTab('github')}
                                 >
                                   GitHub
-                                </button>
-                                <button
-                                  className={activePreviewTab === 'demo' ? 'on' : ''}
-                                  onClick={() => setActivePreviewTab('demo')}
-                                >
-                                  Live Demo
                                 </button>
                               </div>
                             </div>
@@ -3260,7 +4526,7 @@ export default function AdminPortalPage() {
                               Admin can mark standout challenge projects directly into the shortlisted pool for award finalists and public recognition.
                             </p>
                             <div className="chips" style={{ marginBottom: '10px' }}>
-                              {['Shortlisted', 'As finalist', 'Honorable mention'].map((opt) => (
+                              {['As finalist'].map((opt) => (
                                 <button
                                   key={opt}
                                   className={`chip ${evalRecommendChoice === opt ? 'on' : ''}`}
@@ -3555,19 +4821,19 @@ export default function AdminPortalPage() {
                     </div>
                     <div>
                       <b style={{ color: '#34f5c5' }}>
-                        {evaluations.filter((e) => e.status === 'SUBMITTED' || e.status === 'COMPLETED').length || 29}
+                        {evaluations.filter((e) => e.status === 'SUBMITTED' || e.status === 'COMPLETED').length}
                       </b>
-                      <span>Completed & published</span>
+                      <span>Completed &amp; published</span>
                     </div>
                     <div>
                       <b style={{ color: '#f0ca65' }}>
-                        {evaluations.filter((e) => e.status === 'DRAFT_SAVED' || e.status === 'PENDING_REVIEW').length || 6}
+                        {evaluations.filter((e) => e.status === 'DRAFT_SAVED' || e.status === 'PENDING_REVIEW' || e.status === 'IN_PROGRESS').length}
                       </b>
                       <span>Pending / In progress</span>
                     </div>
                     <div>
                       <b style={{ color: '#8cb8ff' }}>
-                        {evaluations.filter((e) => e.isReopened || e.status === 'REOPENED').length || 1}
+                        {evaluations.filter((e) => e.isReopened || e.status === 'REOPENED').length}
                       </b>
                       <span>Reopened</span>
                     </div>
@@ -3584,27 +4850,33 @@ export default function AdminPortalPage() {
                           <th>Final Score</th>
                           <th>Status</th>
                           <th>Submitted Date</th>
-                          <th style={{ textAlign: 'right' }}>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
                         {evaluations.length === 0 ? (
                           <tr>
-                            <td colSpan={7} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>
                               No evaluations recorded yet. Start evaluating submissions from the Assigned Submissions tab.
                             </td>
                           </tr>
                         ) : (
-                          evaluations.map((ev) => (
-                            <tr key={ev.id}>
+                          evaluations.map((ev) => {
+                            const evScore = typeof ev.totalScore === 'number' ? ev.totalScore : getSubmissionScore(ev.submissionId, ev.submission);
+                            return (
+                            <tr
+                              key={ev.id}
+                              onClick={() => setModalState({ isOpen: true, title: 'Evaluation Breakdown', type: 'view_evaluation', data: ev })}
+                              style={{ cursor: 'pointer' }}
+                              title="Click row to view evaluation breakdown"
+                            >
                               <td>
-                                <b>{ev.submission?.code || 'SUB-1024'} · {ev.submission?.title || 'Checkout flow'}</b>
-                                <small style={{ color: 'var(--mu)' }}>
+                                <b>{ev.submission?.code || '—'} · {ev.submission?.title || 'Submission'}</b>
+                                <small style={{ color: 'var(--mu)', display: 'block' }}>
                                   {ev.submission?.user?.name || 'Anonymous Participant'}
                                 </small>
                               </td>
                               <td>
-                                {ev.submission?.challenge?.title || ev.submission?.hackathon?.title || 'UI Redesign Challenge'}
+                                {ev.submission?.challenge?.title || ev.submission?.hackathon?.title || 'Competition'}
                               </td>
                               <td>
                                 <span className="bd" style={{ background: ev.judge?.role === 'SUPER_ADMIN' || ev.judge?.role === 'ADMIN' ? 'rgba(52, 245, 197, 0.15)' : 'rgba(255, 255, 255, 0.05)' }}>
@@ -3613,7 +4885,7 @@ export default function AdminPortalPage() {
                               </td>
                               <td>
                                 <b style={{ color: '#34f5c5', fontSize: '14px' }}>
-                                  {ev.totalScore} / 100
+                                  {evScore !== null ? `${evScore} / 100` : '—'}
                                 </b>
                               </td>
                               <td>
@@ -3623,34 +4895,12 @@ export default function AdminPortalPage() {
                               </td>
                               <td>
                                 <span style={{ color: 'var(--mu)', fontSize: '12.5px' }}>
-                                  {ev.updatedAt ? new Date(ev.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '14 Nov'}
+                                  {ev.updatedAt ? new Date(ev.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}
                                 </span>
                               </td>
-                              <td style={{ textAlign: 'right' }}>
-                                <div style={{ display: 'inline-flex', gap: '6px' }}>
-                                  <button
-                                    className="btn s xs"
-                                    onClick={() => setModalState({ isOpen: true, title: 'Evaluation Breakdown', type: 'view_evaluation', data: ev })}
-                                  >
-                                    View evaluation
-                                  </button>
-                                  <button
-                                    className="btn s xs"
-                                    style={{ borderColor: 'var(--gf)', color: '#34f5c5' }}
-                                    onClick={() => {
-                                      const sub = submissions.find((s) => s.id === ev.submissionId) || ev.submission;
-                                      if (sub) {
-                                        handleSelectSubForEval(sub);
-                                        setCurTab(0);
-                                      }
-                                    }}
-                                  >
-                                    Edit
-                                  </button>
-                                </div>
-                              </td>
                             </tr>
-                          ))
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -3701,7 +4951,13 @@ export default function AdminPortalPage() {
                     </div>
                     <button
                       className="btn"
-                      onClick={handlePublishTop3ForVoting}
+                      onClick={() =>
+                        askConfirmation(
+                          'Confirm Action',
+                          'Are you sure you want to select and publish the Top 3 highest scores for public voting?',
+                          () => handlePublishTop3ForVoting()
+                        )
+                      }
                       style={{
                         background: '#2f9e63',
                         color: '#fff',
@@ -3738,7 +4994,12 @@ export default function AdminPortalPage() {
                     </div>
                     <div>
                       <b style={{ color: '#8cb8ff' }}>
-                        {nominations.length > 0 ? '94/100' : '—'}
+                        {(() => {
+                          const scored = nominations
+                            .map((n) => getSubmissionScore(n.submissionId, n.submission))
+                            .filter((v): v is number => v !== null);
+                          return scored.length > 0 ? `${Math.max(...scored)}/100` : '—';
+                        })()}
                       </b>
                       <span>Top evaluation score</span>
                     </div>
@@ -3759,18 +5020,21 @@ export default function AdminPortalPage() {
                           onChange={(e) => setShortlistSelectSubId(e.target.value)}
                         >
                           <option value="">-- Choose evaluated submission --</option>
-                          {submissions.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.code} · {s.title} ({s.user?.name || 'Participant'}) — Score: {s.publishedScore || 85}/100
-                            </option>
-                          ))}
+                          {submissions.map((s) => {
+                            const sc = getSubmissionScore(s.id, s);
+                            return (
+                              <option key={s.id} value={s.id}>
+                                {s.code} · {s.title} ({s.user?.name || 'Participant'}) — {sc !== null ? `Score: ${sc}/100` : 'Not evaluated'}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
 
                       <div className="fld">
                         <label>Shortlisting Tier</label>
                         <div className="chips">
-                          {['Shortlisted', 'As finalist', 'Honorable mention'].map((opt) => (
+                          {['As finalist'].map((opt) => (
                             <button
                               key={opt}
                               className={`chip ${shortlistSelectTier === opt ? 'on' : ''}`}
@@ -3845,7 +5109,7 @@ export default function AdminPortalPage() {
                     <div className="bar" style={{ justifyContent: 'space-between' }}>
                       <h3 style={{ fontSize: '15px', margin: 0 }}>Shortlisted Best Works Showcase</h3>
                       <div className="chips">
-                        {['ALL', 'FINALIST', 'WINNER', 'SHORTLISTED'].map((filter) => (
+                        {['ALL', 'FINALIST', 'WINNER'].map((filter) => (
                           <button
                             key={filter}
                             className={`chip ${shortlistFilter === filter ? 'on' : ''}`}
@@ -3862,18 +5126,17 @@ export default function AdminPortalPage() {
                         <thead>
                           <tr>
                             <th>Rank / Placement</th>
-                            <th>Project & Participant</th>
-                            <th>Challenge</th>
+                            <th>Project &amp; Participant</th>
+                            <th>Challenge / Event</th>
                             <th>Score</th>
                             <th>Shortlist Status</th>
                             <th>Evaluator Notes</th>
-                            <th style={{ textAlign: 'right' }}>Actions</th>
                           </tr>
                         </thead>
                         <tbody>
                           {nominations.length === 0 ? (
                             <tr>
-                              <td colSpan={7} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>
+                              <td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>
                                 No submissions shortlisted yet. Use the console above to shortlist best works.
                               </td>
                             </tr>
@@ -3882,11 +5145,24 @@ export default function AdminPortalPage() {
                               .filter((nom) => {
                                 if (shortlistFilter === 'FINALIST') return nom.status === 'FINALIST';
                                 if (shortlistFilter === 'WINNER') return nom.status === 'WINNER';
-                                if (shortlistFilter === 'SHORTLISTED') return nom.status === 'SHORTLISTED';
                                 return true;
                               })
-                              .map((nom, idx) => (
-                                <tr key={nom.id}>
+                              .map((nom, idx) => {
+                                const nomScore = getSubmissionScore(nom.submissionId, nom.submission);
+                                return (
+                                <tr
+                                  key={nom.id}
+                                  onClick={() =>
+                                    setModalState({
+                                      isOpen: true,
+                                      title: 'Evaluation Breakdown',
+                                      type: 'view_evaluation',
+                                      data: getNominationEvalData(nom),
+                                    })
+                                  }
+                                  style={{ cursor: 'pointer' }}
+                                  title="Click row to inspect evaluation marks"
+                                >
                                   <td>
                                     <span
                                       style={{
@@ -3899,19 +5175,19 @@ export default function AdminPortalPage() {
                                     </span>
                                   </td>
                                   <td>
-                                    <b>{nom.nomineeTitle}</b>
+                                    <b>{nom.nomineeTitle || nom.submission?.title}</b>
                                     <small style={{ color: 'var(--mu)', display: 'block' }}>
-                                      {nom.nomineeName} ({nom.submission?.code || 'SUB-1024'})
+                                      {nom.nomineeName || nom.submission?.user?.name} ({nom.submission?.code || '—'})
                                     </small>
                                   </td>
                                   <td>
                                     <span style={{ fontSize: '13px' }}>
-                                      {nom.submission?.challenge?.title || 'UI Redesign Challenge'}
+                                      {nom.submission?.challenge?.title || nom.submission?.hackathon?.title || nom.category?.name || 'Competition'}
                                     </span>
                                   </td>
                                   <td>
                                     <b style={{ color: '#34f5c5' }}>
-                                      {nom.submission?.publishedScore ? `${nom.submission.publishedScore}/100` : '92/100'}
+                                      {nomScore !== null ? `${nomScore}/100` : '—'}
                                     </b>
                                   </td>
                                   <td>
@@ -3929,32 +5205,12 @@ export default function AdminPortalPage() {
                                   </td>
                                   <td>
                                     <span style={{ fontSize: '12.5px', color: 'var(--mu)', maxWidth: '280px', display: 'inline-block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={nom.recommendNotes || ''}>
-                                      {nom.recommendNotes || 'Exemplary execution and design depth.'}
+                                      {nom.recommendNotes || nom.submission?.publishedFeedback || '—'}
                                     </span>
                                   </td>
-                                  <td style={{ textAlign: 'right' }}>
-                                    <div style={{ display: 'inline-flex', gap: '6px' }}>
-                                      {nom.status !== 'FINALIST' && nom.status !== 'WINNER' && (
-                                        <button
-                                          className="btn s xs"
-                                          style={{ borderColor: '#34f5c5', color: '#34f5c5' }}
-                                          onClick={() => handleUpdateShortlistStatus(nom.id, 'FINALIST', 'As finalist')}
-                                          title="Promote to Top Finalist for Public Voting"
-                                        >
-                                          Make Finalist
-                                        </button>
-                                      )}
-                                      <button
-                                        className="btn s xs d"
-                                        onClick={() => handleRemoveShortlist(nom.id)}
-                                        title="Remove from shortlist"
-                                      >
-                                        Remove
-                                      </button>
-                                    </div>
-                                  </td>
                                 </tr>
-                              ))
+                                );
+                              })
                           )}
                         </tbody>
                       </table>
@@ -3985,35 +5241,56 @@ export default function AdminPortalPage() {
                           <th>Event</th>
                           <th>Status</th>
                           <th>Score</th>
-                          <th style={{ textAlign: 'right' }}>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {submissions.map((s) => (
-                          <tr key={s.id}>
-                            <td>{s.code}</td>
-                            <td>
-                              <b>{s.title}</b>
+                        {submissions.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: '28px', color: 'var(--mu)' }}>
+                              No submitted projects available yet.
                             </td>
-                            <td>{s.user?.name || 'Anonymous'}</td>
-                            <td>{s.challenge?.title || s.hackathon?.title || 'Challenge'}</td>
-                            <td>
-                              <span className="bd ok">{s.status}</span>
-                            </td>
-                            <td>{s.publishedScore ? `${s.publishedScore}/100` : '—'}</td>
-                            <td style={{ textAlign: 'right' }}>
-                              <button
-                                className="btn s xs"
+                          </tr>
+                        ) : (
+                          submissions.map((s) => {
+                            const subScore = getSubmissionScore(s.id, s);
+                            return (
+                              <tr
+                                key={s.id}
                                 onClick={() => {
                                   handleSelectSubForEval(s);
                                   setCurTab(0);
                                 }}
+                                style={{ cursor: 'pointer' }}
+                                title="Click row to inspect & evaluate"
                               >
-                                Inspect & Evaluate
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                                <td>{s.code}</td>
+                                <td>
+                                  <b>{s.title}</b>
+                                </td>
+                                <td>
+                                  {s.user?.name || 'Anonymous'}
+                                  <small style={{ display: 'block', color: 'var(--mu)', fontSize: '11.5px' }}>
+                                    {s.team ? `Team: ${s.team.name}` : 'Individual'}
+                                  </small>
+                                </td>
+                                <td>
+                                  {s.challenge?.title || s.hackathon?.title || 'Competition'}
+                                  <small style={{ display: 'block', color: 'var(--mu)', fontSize: '11.5px' }}>
+                                    {s.hackathon ? 'Hackathon' : 'Challenge'}
+                                  </small>
+                                </td>
+                                <td>
+                                  <span className="bd ok">{s.status}</span>
+                                </td>
+                                <td>
+                                  <b style={{ color: subScore !== null ? '#34f5c5' : 'var(--mu)' }}>
+                                    {subScore !== null ? `${subScore}/100` : '—'}
+                                  </b>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -4021,7 +5298,12 @@ export default function AdminPortalPage() {
               )}
 
               {/* TAB 4: RUBRICS & PROGRESS */}
-              {curTab === 4 && (
+              {curTab === 4 && (() => {
+                const completedCount = submissions.filter(
+                  (s) => s.status === 'EVALUATED' || evaluations.some((e) => e.submissionId === s.id && (e.status === 'SUBMITTED' || e.status === 'COMPLETED'))
+                ).length;
+                const completionPct = submissions.length > 0 ? Math.min(100, Math.round((completedCount / submissions.length) * 100)) : 0;
+                return (
                 <div>
                   <div className="bar" style={{ justifyContent: 'space-between' }}>
                     <div>
@@ -4060,20 +5342,16 @@ export default function AdminPortalPage() {
                       </div>
                       <div className="kv">
                         <span>Evaluations Completed</span>
-                        <b>{evaluations.filter((e) => e.status === 'SUBMITTED').length}</b>
+                        <b>{completedCount}</b>
                       </div>
                       <div className="kv">
                         <span>Completion Rate</span>
-                        <b>
-                          {submissions.length > 0
-                            ? `${Math.round((evaluations.filter((e) => e.status === 'SUBMITTED').length / submissions.length) * 100)}%`
-                            : '100%'}
-                        </b>
+                        <b>{completionPct}%</b>
                       </div>
                       <div className="pr" style={{ height: '8px', margin: '14px 0' }}>
                         <i
                           style={{
-                            width: `${submissions.length > 0 ? (evaluations.filter((e) => e.status === 'SUBMITTED').length / submissions.length) * 100 : 80}%`,
+                            width: `${completionPct}%`,
                           }}
                         />
                       </div>
@@ -4090,118 +5368,500 @@ export default function AdminPortalPage() {
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
           {/* ================= MODULE 7: AWARDS & VOTING ================= */}
           {currentMod.k === 'Awards' && (
             <div>
-              <div className="bar" style={{ marginBottom: '16px' }}>
-                <span style={{ color: 'var(--mu)' }}>
-                  Manage annual award programmes, categories and public voting.
-                </span>
-                <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
-                  <button
-                    className="btn"
-                    onClick={handlePublishTop3ForVoting}
-                    style={{ background: '#2f9e63', color: '#fff', fontWeight: 600, fontSize: '13px' }}
-                  >
-                    🚀 Select & Publish Top 3 for Public Voting
-                  </button>
-                  <button
-                    className="btn s"
-                    onClick={() => handleAdminAction('publish_winners', '', 'Authorized approval')}
-                  >
-                    Publish winners publicly
-                  </button>
-                </div>
-              </div>
-
-              {/* Top 3 Selection Rule Banner */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, rgba(20, 38, 28, 0.6), rgba(10, 20, 15, 0.8))',
-                  border: '1px solid rgba(52, 245, 197, 0.3)',
-                  borderRadius: '12px',
-                  padding: '14px 18px',
-                  marginBottom: '18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ fontSize: '18px' }}>🏆</span>
-                  <span style={{ fontSize: '13px', color: '#e6ece8' }}>
-                    <b>Public Voting Selection Policy:</b> Prizes are not distributed to every participant. Only the <b>Top 3 highest scores</b> are selected as finalists for public voting.
+              {/* Top Action Bar */}
+              <div className="bar" style={{ marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '18px', color: '#fff' }}>
+                    {curTab === 0 && '⭐ Nominated Finalists'}
+                    {curTab === 1 && '⏱️ 24-Hour Voting Campaigns'}
+                    {curTab === 2 && '⚖️ Official Voting Rules'}
+                    {curTab === 3 && '📊 Live Public Voting Results'}
+                    {curTab === 4 && '🥇 Winners Podium & Publishing Control'}
+                  </h2>
+                  <span style={{ color: 'var(--mu)', fontSize: '13px' }}>
+                    Manage nominated finalists, voting campaigns, rules, results, and winners.
                   </span>
                 </div>
-                <span className="bd ok" style={{ fontSize: '11px' }}>
-                  Rule Active
-                </span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    className="btn s"
+                    onClick={() =>
+                      askConfirmation(
+                        'Confirm Action',
+                        'Are you sure you want to publish the official voting results and announce the winners across all portals?',
+                        () => handleAdminAction('publish_voting_results', '', 'Authorized approval')
+                      )
+                    }
+                    style={{ background: 'var(--gd)', borderColor: 'var(--gf)', color: '#34f5c5', fontWeight: 700 }}
+                  >
+                    👑 Publish Voting Results &amp; Announce Winners
+                  </button>
+                </div>
               </div>
 
-              <div className="tw">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Programme</th>
-                      <th>Year</th>
-                      <th>Categories</th>
-                      <th>Status</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>
-                        <b>Annual Design Awards</b>
-                      </td>
-                      <td>2026</td>
-                      <td>7 categories</td>
-                      <td>
-                        <span className="bd ok">Open</span>
-                      </td>
-                      <td>
-                        <button className="btn s xs" onClick={() => showToast('Editing programme')}>
-                          Edit
+              {/* Subtab 0: Nominations */}
+              {curTab === 0 && (
+                <div>
+                  <div className="tw">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Contender / Nominee</th>
+                          <th>Submission Code</th>
+                          <th>Category</th>
+                          <th>Evaluation Score</th>
+                          <th>Status</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nominations.length === 0 ? (
+                          <tr><td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>No nominees shortlisted yet. Use Submissions &amp; Evaluation module to shortlist contenders.</td></tr>
+                        ) : (
+                          nominations.map((n: any, idx: number) => {
+                            const nomScore = getSubmissionScore(n.submissionId, n.submission);
+                            return (
+                            <tr key={n.id || idx}>
+                              <td>
+                                <b>{n.nomineeName || n.submission?.user?.name || 'Contender'}</b>
+                                <small style={{ color: 'var(--mu)', display: 'block' }}>{n.nomineeTitle || n.submission?.title}</small>
+                              </td>
+                              <td style={{ fontFamily: 'monospace' }}>{n.submission?.code || '—'}</td>
+                              <td>{n.category?.name || n.submission?.challenge?.categoryName || 'Competition'}</td>
+                              <td><b style={{ color: '#34f5c5' }}>{nomScore !== null ? `${nomScore}/100` : '—'}</b></td>
+                              <td><span className="bd ok">{n.status || 'FINALIST'}</span></td>
+                              <td>
+                                <button
+                                  className="btn s xs"
+                                  onClick={() => {
+                                    setModalState({
+                                      isOpen: true,
+                                      title: 'Nominee Evaluation Details',
+                                      type: 'view_evaluation',
+                                      data: getNominationEvalData(n),
+                                    });
+                                  }}
+                                >
+                                  Inspect Marks
+                                </button>
+                              </td>
+                            </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 1: Campaigns */}
+              {curTab === 1 && (
+                <div>
+                  <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '20px', marginBottom: '18px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div>
+                        <span className="bd ok" style={{ marginBottom: '8px' }}>Active Campaign</span>
+                        <h3 style={{ margin: '6px 0 2px', fontSize: '18px' }}>24-Hour Public Choice Voting</h3>
+                        <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px' }}>
+                          Verified public voting window. Voters authenticate via email OTP to choose winners.
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          className="btn d"
+                          onClick={() =>
+                            askConfirmation(
+                              'Confirm Action',
+                              'Are you sure you want to close this voting campaign and publish the official results across the platform and participant portals?',
+                              () => handleAdminAction('publish_voting_results', '', 'Campaign ended by Admin')
+                            )
+                          }
+                        >
+                          Close &amp; Publish Results
                         </button>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <b>Public Choice Awards</b>
-                      </td>
-                      <td>2026</td>
-                      <td>4 categories</td>
-                      <td>
-                        <span className="bd ok">Live</span>
-                      </td>
-                      <td>
-                        <button className="btn s xs" onClick={() => showToast('Monitoring voting')}>
-                          Monitor
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 2: Voting rules */}
+              {curTab === 2 && (
+                <div style={{ display: 'grid', gap: '14px', maxWidth: '800px' }}>
+                  <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '18px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '18px' }}>🔒</span>
+                      <b style={{ color: '#fff' }}>100% Discreet Nominee Identity During Voting</b>
+                      <span className="bd ok" style={{ marginLeft: 'auto' }}>Enforced</span>
+                    </div>
+                    <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px', lineHeight: 1.5 }}>
+                      While voting is active, shortlisted participants are listed anonymously (e.g. Participant #UID-XXXX) with no names or profile photos displayed. This eliminates bias and ensures voting strictly evaluates design and technical craft.
+                    </p>
+                  </div>
+
+                  <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '18px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '18px' }}>🎯</span>
+                      <b style={{ color: '#fff' }}>Top 3 Highest Evaluation Scores Only</b>
+                      <span className="bd ok" style={{ marginLeft: 'auto' }}>Enforced</span>
+                    </div>
+                    <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px', lineHeight: 1.5 }}>
+                      Prizes are strictly reserved for top contenders. Only the 3 top scores from rubric evaluations are nominated for public voting.
+                    </p>
+                  </div>
+
+                  <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '18px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '18px' }}>🛡️</span>
+                      <b style={{ color: '#fff' }}>1 Vote Per Category with 6-Digit Email OTP</b>
+                      <span className="bd ok" style={{ marginLeft: 'auto' }}>Enforced</span>
+                    </div>
+                    <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px', lineHeight: 1.5 }}>
+                      Every public voter must verify their email address with a 6-digit one-time code. Voters can vote exactly once per category.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 3: Results */}
+              {curTab === 3 && (() => {
+                const standings = evaluateWinnerStandings(nominations);
+                const resultsList = standings.sortedContenders.map((c) => c.nomination);
+                const totalResVotes = resultsList.reduce((acc, r: any) => acc + (r.voteCount || 0), 0);
+
+                return (
+                  <div>
+                    {standings.unresolvedTie && (
+                      <div
+                        style={{
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          border: '1px solid rgba(239, 68, 68, 0.45)',
+                          borderRadius: '12px',
+                          padding: '14px 18px',
+                          marginBottom: '16px',
+                        }}
+                      >
+                        <b style={{ color: '#fca5a5', display: 'block', marginBottom: '4px' }}>
+                          ⚠️ Unresolved Tie Detected — Admin Review Required
+                        </b>
+                        <p style={{ margin: 0, fontSize: '13px', color: '#fecaca' }}>
+                          {standings.tieReason}
+                        </p>
+                      </div>
+                    )}
+                    {!standings.unresolvedTie && standings.tieBrokenByEvaluation && standings.tieReason && (
+                      <div
+                        style={{
+                          background: 'rgba(52, 245, 197, 0.08)',
+                          border: '1px solid rgba(52, 245, 197, 0.35)',
+                          borderRadius: '12px',
+                          padding: '12px 18px',
+                          marginBottom: '16px',
+                          fontSize: '13px',
+                          color: '#b9e2cb',
+                        }}
+                      >
+                        ⚖️ <b>Evaluation-Mark Tie-Breaker Applied:</b> {standings.tieReason}
+                      </div>
+                    )}
+
+                    {/* Results Metrics Banner */}
+                    <div className="stats" style={{ marginBottom: '20px' }}>
+                      <div>
+                        <b style={{ color: '#34f5c5' }}>{totalResVotes}</b>
+                        <span>Total Public Votes Cast</span>
+                      </div>
+                      <div>
+                        <b>{resultsList.length}</b>
+                        <span>Contenders in Voting</span>
+                      </div>
+                      <div>
+                        <b style={{ color: standings.unresolvedTie ? '#fca5a5' : '#34f5c5' }}>
+                          {standings.unresolvedTie ? 'Unresolved Tie' : (resultsList[0] ? `${resultsList[0].voteCount || 0} votes` : '0 votes')}
+                        </b>
+                        <span>
+                          {standings.unresolvedTie
+                            ? 'Admin Review Required'
+                            : `Vote Leader (${resultsList[0]?.nomineeName || 'None'})`}
+                        </span>
+                      </div>
+                      <div>
+                        <b>100% Verified</b>
+                        <span>Email OTP Audit Tally</span>
+                      </div>
+                    </div>
+
+                    <div className="tw">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Voting / Ballot #</th>
+                            <th>Contender &amp; Project</th>
+                            <th>Category</th>
+                            <th>Rubric Score</th>
+                            <th>Public Votes &amp; Share</th>
+                            <th>Current Standings</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {resultsList.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>
+                                No contenders in public voting yet. Shortlist and promote submissions as Finalists first.
+                              </td>
+                            </tr>
+                          ) : (
+                          resultsList.map((n: any, idx: number) => {
+                            const vCount = n.voteCount || 0;
+                            const vPct = totalResVotes > 0 ? Math.round((vCount / totalResVotes) * 100) : 0;
+                            const ballotNum = n.ballotNumber || `Ballot #${idx + 1}`;
+                            const isTiedTop = standings.unresolvedTie && standings.tiedContenders.some((c) => c.nomination.id === n.id);
+                            const isLead = !standings.unresolvedTie && idx === 0 && (vCount > 0 || n.status === 'WINNER' || standings.tieBrokenByEvaluation);
+                            const nomScore = getSubmissionScore(n.submissionId, n.submission);
+
+                            return (
+                              <tr key={n.id || idx}>
+                                <td>
+                                  <span style={{ fontWeight: 700, fontFamily: 'monospace', color: isLead ? '#34f5c5' : 'var(--tx)', fontSize: '13px' }}>
+                                    {ballotNum}
+                                  </span>
+                                </td>
+                                <td>
+                                  <b>{n.nomineeName || n.submission?.user?.name || 'Contender'}</b>
+                                  <small style={{ color: 'var(--mu)', display: 'block' }}>
+                                    {n.nomineeTitle || n.submission?.title} · <code style={{ color: '#34f5c5' }}>{n.submission?.code || '—'}</code>
+                                  </small>
+                                </td>
+                                <td>{n.category?.name || n.submission?.challenge?.categoryName || 'Competition'}</td>
+                                <td><b style={{ color: '#34f5c5' }}>{nomScore !== null ? `${nomScore}/100` : '—'}</b></td>
+                                <td>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <b style={{ fontSize: '14px', color: isLead ? '#34f5c5' : '#fff' }}>
+                                        {vCount} votes
+                                      </b>
+                                      <span style={{ fontSize: '12px', color: 'var(--mu)', fontWeight: 600 }}>
+                                        {vPct}%
+                                      </span>
+                                    </div>
+                                    <div style={{ width: '120px', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
+                                      <div style={{ width: `${vPct}%`, height: '100%', background: isLead ? 'var(--g)' : 'var(--mu)' }} />
+                                    </div>
+                                  </div>
+                                </td>
+                                <td>
+                                  <span className={`bd ${isTiedTop ? 'd' : isLead ? 'ok' : idx === 1 ? 'w' : ''}`}>
+                                    {isTiedTop
+                                      ? '⚠️ Unresolved Tie'
+                                      : isLead && standings.tieBrokenByEvaluation
+                                        ? '🥇 1st Place (Tie-Break)'
+                                        : (n.standings || (idx === 0 ? '🥇 1st Place' : idx === 1 ? '🥈 2nd Place' : idx === 2 ? '🥉 3rd Place' : `#${idx + 1} Contender`))}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Subtab 4: Winners Podium & Publishing Control */}
+              {curTab === 4 && (() => {
+                const podiumStandings = evaluateWinnerStandings(nominations);
+                const sortedContenders = podiumStandings.sortedContenders.map((c) => c.nomination);
+                const getWinnerRealPhoto = (idx: number) => {
+                  const nom = sortedContenders[idx];
+                  if (nom?.submission?.user?.profilePicture) return nom.submission.user.profilePicture;
+                  const p = participants.find((part) => (nom && (part.id === nom.submission?.userId || part.name === nom.nomineeName)));
+                  if (p?.profilePicture) return p.profilePicture;
+                  const w = winnersList[idx];
+                  if (w?.nomination?.submission?.user?.profilePicture) return w.nomination.submission.user.profilePicture;
+                  return null;
+                };
+
+                const p1Photo = podiumStandings.unresolvedTie ? null : getWinnerRealPhoto(0);
+                const p2Photo = podiumStandings.unresolvedTie ? null : getWinnerRealPhoto(1);
+                const p3Photo = getWinnerRealPhoto(2);
+
+                const name1 = podiumStandings.unresolvedTie ? 'Unresolved Tie' : (sortedContenders[0]?.nomineeName || sortedContenders[0]?.submission?.user?.name || 'TBD');
+                const name2 = podiumStandings.unresolvedTie ? 'Admin Review' : (sortedContenders[1]?.nomineeName || sortedContenders[1]?.submission?.user?.name || 'TBD');
+                const name3 = sortedContenders[2]?.nomineeName || sortedContenders[2]?.submission?.user?.name || 'TBD';
+
+                const score1 = sortedContenders[0] ? getSubmissionScore(sortedContenders[0].submissionId, sortedContenders[0].submission) : null;
+                const score2 = sortedContenders[1] ? getSubmissionScore(sortedContenders[1].submissionId, sortedContenders[1].submission) : null;
+                const score3 = sortedContenders[2] ? getSubmissionScore(sortedContenders[2].submissionId, sortedContenders[2].submission) : null;
+
+                return (
+                <div>
+                  <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '16px', padding: '24px', marginBottom: '24px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+                      <div>
+                        <span style={{ background: 'rgba(47, 158, 99, 0.15)', color: '#34f5c5', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 700, border: '1px solid var(--gf)' }}>
+                          👑 Official Podium
+                        </span>
+                        <h3 style={{ margin: '8px 0 0', fontSize: '20px', color: '#fff' }}>Publish Voting Results &amp; Announce Winners</h3>
+                      </div>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          askConfirmation(
+                            'Confirm Action',
+                            'Are you sure you want to publish the official voting results and announce the winners across all portals?',
+                            () => handleAdminAction('publish_voting_results', '', 'Authorized official results publish')
+                          )
+                        }
+                        style={{ background: 'var(--g)', color: '#fff', fontWeight: 700, fontSize: '14px', padding: '10px 22px' }}
+                      >
+                        🚀 Publish Voting Results &amp; Winners
+                      </button>
+                    </div>
+                  </div>
+
+                  {podiumStandings.unresolvedTie && (
+                    <div
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.12)',
+                        border: '1px solid rgba(239, 68, 68, 0.45)',
+                        borderRadius: '12px',
+                        padding: '14px 18px',
+                        marginBottom: '18px',
+                      }}
+                    >
+                      <b style={{ color: '#fca5a5', display: 'block', marginBottom: '4px' }}>
+                        ⚠️ Unresolved Tie — Winner Cannot Be Declared Automatically
+                      </b>
+                      <p style={{ margin: 0, fontSize: '13px', color: '#fecaca' }}>
+                        {podiumStandings.tieReason}
+                      </p>
+                    </div>
+                  )}
+                  {!podiumStandings.unresolvedTie && podiumStandings.tieBrokenByEvaluation && podiumStandings.tieReason && (
+                    <div
+                      style={{
+                        background: 'rgba(52, 245, 197, 0.08)',
+                        border: '1px solid rgba(52, 245, 197, 0.35)',
+                        borderRadius: '12px',
+                        padding: '12px 18px',
+                        marginBottom: '18px',
+                        fontSize: '13px',
+                        color: '#b9e2cb',
+                      }}
+                    >
+                      ⚖️ <b>Tie-Breaker Resolved Champion:</b> {podiumStandings.tieReason}
+                    </div>
+                  )}
+
+                  {/* 3 Podium Cards */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '18px' }}>
+                    <div style={{ background: 'var(--p2)', border: '1px solid var(--gf)', borderRadius: '14px', padding: '20px', textAlign: 'center' }}>
+                      <span style={{ fontSize: '32px' }}>🥇</span>
+                      <h4 style={{ margin: '8px 0 2px', fontSize: '18px', color: '#34f5c5' }}>Champion</h4>
+                      <p style={{ margin: '0 0 12px', color: '#34f5c5', fontWeight: 700, fontSize: '15px' }}>₹50,000 Cash Prize</p>
+                      <div style={{ width: '70px', height: '70px', borderRadius: '50%', margin: '0 auto 10px', overflow: 'hidden', border: '3px solid var(--gf)' }}>
+                        {p1Photo ? (
+                          <img src={p1Photo} alt={name1} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: 'var(--gd)', color: '#34f5c5', fontWeight: 700, fontSize: '20px' }}>
+                            {name1.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <b>{name1}</b>
+                      <small style={{ color: 'var(--mu)', display: 'block', marginTop: '4px' }}>
+                        {podiumStandings.unresolvedTie
+                          ? 'Requires Admin review'
+                          : sortedContenders[0]
+                            ? `${sortedContenders[0].voteCount || 0} votes${score1 !== null ? ` · Score ${score1}/100` : ''}`
+                            : 'Awaiting contenders'}
+                      </small>
+                    </div>
+
+                    <div style={{ background: 'var(--p2)', border: '1px solid rgba(255, 255, 255, 0.2)', borderRadius: '14px', padding: '20px', textAlign: 'center' }}>
+                      <span style={{ fontSize: '32px' }}>🥈</span>
+                      <h4 style={{ margin: '8px 0 2px', fontSize: '18px', color: '#e6ece8' }}>1st runner up</h4>
+                      <p style={{ margin: '0 0 12px', color: '#34f5c5', fontWeight: 700, fontSize: '15px' }}>₹30,000 Cash Prize</p>
+                      <div style={{ width: '70px', height: '70px', borderRadius: '50%', margin: '0 auto 10px', overflow: 'hidden', border: '3px solid #ccc' }}>
+                        {p2Photo ? (
+                          <img src={p2Photo} alt={name2} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: 'var(--gd)', color: '#34f5c5', fontWeight: 700, fontSize: '20px' }}>
+                            {name2.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <b>{name2}</b>
+                      <small style={{ color: 'var(--mu)', display: 'block', marginTop: '4px' }}>
+                        {podiumStandings.unresolvedTie
+                          ? 'Requires Admin review'
+                          : sortedContenders[1]
+                            ? `${sortedContenders[1].voteCount || 0} votes${score2 !== null ? ` · Score ${score2}/100` : ''}`
+                            : 'Awaiting contenders'}
+                      </small>
+                    </div>
+
+                    <div style={{ background: 'var(--p2)', border: '1px solid rgba(205, 127, 50, 0.5)', borderRadius: '14px', padding: '20px', textAlign: 'center' }}>
+                      <span style={{ fontSize: '32px' }}>🥉</span>
+                      <h4 style={{ margin: '8px 0 2px', fontSize: '18px', color: '#cd7f32' }}>second runner up</h4>
+                      <p style={{ margin: '0 0 12px', color: '#34f5c5', fontWeight: 700, fontSize: '15px' }}>₹20,000 Cash Prize</p>
+                      <div style={{ width: '70px', height: '70px', borderRadius: '50%', margin: '0 auto 10px', overflow: 'hidden', border: '3px solid #cd7f32' }}>
+                        {p3Photo ? (
+                          <img src={p3Photo} alt={name3} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: 'var(--gd)', color: '#34f5c5', fontWeight: 700, fontSize: '20px' }}>
+                            {name3.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <b>{name3}</b>
+                      <small style={{ color: 'var(--mu)', display: 'block', marginTop: '4px' }}>
+                        {sortedContenders[2] ? `${sortedContenders[2].voteCount || 0} votes${score3 !== null ? ` · Score ${score3}/100` : ''}` : 'Awaiting contenders'}
+                      </small>
+                    </div>
+                  </div>
+                </div>
+                );
+              })()}
             </div>
           )}
 
           {/* ================= MODULE 8: CERTIFICATES ================= */}
           {currentMod.k === 'Certificates' && (
             <div>
-              <div className="bar">
+              <div className="bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '18px', color: '#fff' }}>Issued Certificates Registry</h2>
+                  <span style={{ color: 'var(--mu)', fontSize: '13px' }}>
+                    Issue verified certificates to challenge participants. Automatically notifies participants in real-time.
+                  </span>
+                </div>
                 <button
                   className="btn"
-                  onClick={() =>
-                    handleAdminAction('issue_certificate', '', 'Manual issuance')
-                  }
+                  onClick={() => {
+                    const firstPart = participants[0];
+                    setCertRecipientId(firstPart?.id || '');
+                    setCertRecipientName(firstPart?.name || 'Anjali R');
+                    setModalState({
+                      isOpen: true,
+                      title: 'Issue Official Certificate to Participant',
+                      type: 'issue_certificate',
+                    });
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
-                  Issue certificate
+                  🎓 Issue Certificate to Participant
                 </button>
               </div>
 
@@ -4218,25 +5878,63 @@ export default function AdminPortalPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td>CERT-77421</td>
-                      <td>
-                        <b>Anjali R. and Team Parallel</b>
-                      </td>
-                      <td>E-commerce Checkout Redesign</td>
-                      <td>Winner · Best Presentation</td>
-                      <td>
-                        <span className="bd ok">ACTIVE</span>
-                      </td>
-                      <td>
-                        <button
-                          className="btn d xs"
-                          onClick={() => showToast('Revocation dialog')}
-                        >
-                          Revoke
-                        </button>
-                      </td>
-                    </tr>
+                    {certificates.length === 0 ? (
+                      <tr><td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: 'var(--mu)' }}>No certificates issued yet. Click "Issue Certificate to Participant" above to issue one.</td></tr>
+                    ) : (
+                      certificates.map((c: any) => (
+                        <tr key={c.id}>
+                          <td style={{ fontFamily: 'monospace', color: '#34f5c5' }}>
+                            <button
+                              className="btn gh xs"
+                              style={{ fontFamily: 'monospace', color: '#34f5c5', padding: '2px 8px' }}
+                              onClick={() =>
+                                setModalState({
+                                  isOpen: true,
+                                  title: `Official Certificate · ${c.code}`,
+                                  type: 'view_certificate',
+                                  data: c,
+                                })
+                              }
+                            >
+                              {c.code} 👁️
+                            </button>
+                          </td>
+                          <td>
+                            <b>{c.recipientName || 'Participant'}</b>
+                          </td>
+                          <td>{c.eventName || 'Challenge Event'}</td>
+                          <td>{c.awardTitle || 'Excellence Award'}</td>
+                          <td>
+                            <span className={`bd ${c.status === 'ACTIVE' ? 'ok' : 'bad'}`}>
+                              {c.status || 'ACTIVE'}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ display: 'inline-flex', gap: '6px' }}>
+                              <button
+                                className="btn s xs"
+                                onClick={() =>
+                                  setModalState({
+                                    isOpen: true,
+                                    title: `Official Certificate · ${c.code}`,
+                                    type: 'view_certificate',
+                                    data: c,
+                                  })
+                                }
+                              >
+                                View Certificate
+                              </button>
+                              <button
+                                className="btn d xs"
+                                onClick={() => handleAdminAction('revoke_certificate', c.id, 'Administrative review')}
+                              >
+                                {c.status === 'REVOKED' ? 'Reactivate' : 'Revoke'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -4287,7 +5985,7 @@ export default function AdminPortalPage() {
       {/* Admin Modals */}
       {modalState.isOpen && (
         <div className="ov open">
-          <div className="md">
+          <div className="md" style={modalState.type === 'view_pdf' ? { maxWidth: '920px', width: '92vw' } : undefined}>
             <h2>{modalState.title}</h2>
             <div className="bd2">
               {modalState.type === 'create_challenge' && (
@@ -4301,19 +5999,64 @@ export default function AdminPortalPage() {
                       style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
                     />
                   </label>
-                  <label>
-                    Category
-                    <select
-                      value={newChCat}
-                      onChange={(e) => setNewChCat(e.target.value)}
-                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
-                    >
-                      <option>Design</option>
-                      <option>Frontend</option>
-                      <option>AI & Data</option>
-                      <option>Product</option>
-                    </select>
-                  </label>
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    <label>Thumbnail / Cover Image (Shown across Public &amp; Participant portals)</label>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleImageFileSelect(e.target.files?.[0] || null, setNewChCoverImage)}
+                        style={{ fontSize: '13px', color: 'var(--mu)' }}
+                      />
+                      <input
+                        value={newChCoverImage}
+                        onChange={(e) => setNewChCoverImage(e.target.value)}
+                        placeholder="Or paste image URL: https://..."
+                        style={{ flex: 1, background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </div>
+                    {newChCoverImage && (
+                      <img src={newChCoverImage} alt="Thumbnail preview" style={{ height: '70px', width: '120px', objectFit: 'cover', borderRadius: '6px', marginTop: '6px', border: '1px solid var(--ln)' }} />
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Category
+                      <select
+                        value={newChCat}
+                        onChange={(e) => setNewChCat(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option>Design</option>
+                        <option>Frontend</option>
+                        <option>AI &amp; Data</option>
+                        <option>Product</option>
+                      </select>
+                    </label>
+                    <label>
+                      Time Category
+                      <select
+                        value={newChDurationType}
+                        onChange={(e) => setNewChDurationType(e.target.value as 'HOURLY' | 'WEEKLY' | 'MONTHLY')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="HOURLY">Hourly</option>
+                        <option value="WEEKLY">Weekly</option>
+                        <option value="MONTHLY">Monthly</option>
+                      </select>
+                    </label>
+                    <label>
+                      Participation Mode
+                      <select
+                        value={newChParticipationType}
+                        onChange={(e) => setNewChParticipationType(e.target.value as 'Individual' | 'Team')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Team">Team</option>
+                      </select>
+                    </label>
+                  </div>
                   <label>
                     Description
                     <textarea
@@ -4329,10 +6072,411 @@ export default function AdminPortalPage() {
                     <input
                       type="number"
                       value={newChFee}
-                      onChange={(e) => setNewChFee(Number(e.target.value))}
+                      onChange={(e) => setNewChFee(e.target.value === '' ? '' : Number(e.target.value))}
                       style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
                     />
                   </label>
+                </div>
+              )}
+
+              {modalState.type === 'issue_certificate' && (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  <label>
+                    Select Recipient Participant (Notification will be sent to their portal)
+                    <select
+                      value={certRecipientId}
+                      onChange={(e) => {
+                        setCertRecipientId(e.target.value);
+                        const sel = participants.find((p) => p.id === e.target.value);
+                        if (sel) setCertRecipientName(sel.name);
+                      }}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    >
+                      {participants.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.email})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Recipient Name on Certificate
+                    <input
+                      value={certRecipientName}
+                      onChange={(e) => setCertRecipientName(e.target.value)}
+                      placeholder="e.g. Anjali R"
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <label>
+                    Award Title / Placement
+                    <select
+                      value={certAwardTitle}
+                      onChange={(e) => setCertAwardTitle(e.target.value)}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    >
+                      <option>Champion · 1st Place</option>
+                      <option>1st runner up · 2nd Place</option>
+                      <option>second runner up · 3rd Place</option>
+                      <option>Certificate of Excellence</option>
+                      <option>Outstanding UI/UX Design</option>
+                      <option>Certificate of Completion</option>
+                    </select>
+                  </label>
+                  <label>
+                    Event / Challenge Name
+                    <input
+                      value={certEventName}
+                      onChange={(e) => setCertEventName(e.target.value)}
+                      placeholder="e.g. Kerala Tourism Challenge"
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <label>
+                    Certificate Classification
+                    <select
+                      value={certType}
+                      onChange={(e) => setCertType(e.target.value)}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    >
+                      <option>Winner</option>
+                      <option>Finalist</option>
+                      <option>Participation</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              {modalState.type === 'create_hackathon' && (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  <label>
+                    Hackathon Title
+                    <input
+                      value={newHkTitle}
+                      onChange={(e) => setNewHkTitle(e.target.value)}
+                      placeholder="e.g. Winter Innovation Sprint"
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    <label>Thumbnail / Cover Image (Shown across Public &amp; Participant portals)</label>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleImageFileSelect(e.target.files?.[0] || null, setNewHkCoverImage)}
+                        style={{ fontSize: '13px', color: 'var(--mu)' }}
+                      />
+                      <input
+                        value={newHkCoverImage}
+                        onChange={(e) => setNewHkCoverImage(e.target.value)}
+                        placeholder="Or paste image URL: https://..."
+                        style={{ flex: 1, background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </div>
+                    {newHkCoverImage && (
+                      <img src={newHkCoverImage} alt="Thumbnail preview" style={{ height: '70px', width: '120px', objectFit: 'cover', borderRadius: '6px', marginTop: '6px', border: '1px solid var(--ln)' }} />
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Category
+                      <input
+                        value={newHkCategory}
+                        onChange={(e) => setNewHkCategory(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Time Category
+                      <select
+                        value={newHkDurationType}
+                        onChange={(e) => setNewHkDurationType(e.target.value as 'HOURLY' | 'WEEKLY' | 'MONTHLY')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="HOURLY">Hourly</option>
+                        <option value="WEEKLY">Weekly</option>
+                        <option value="MONTHLY">Monthly</option>
+                      </select>
+                    </label>
+                    <label>
+                      Participation Mode
+                      <select
+                        value={newHkParticipationType}
+                        onChange={(e) => setNewHkParticipationType(e.target.value as 'Individual' | 'Team')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Team">Team</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Description
+                    <textarea
+                      value={newHkDesc}
+                      onChange={(e) => setNewHkDesc(e.target.value)}
+                      rows={3}
+                      placeholder="Hackathon problem statement &amp; guidelines..."
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Registration Fee (₹)
+                      <input
+                        type="number"
+                        value={newHkFee}
+                        onChange={(e) => setNewHkFee(e.target.value === '' ? '' : Number(e.target.value))}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Prize Pool
+                      <input
+                        value={newHkPrize}
+                        onChange={(e) => setNewHkPrize(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {modalState.type === 'edit_challenge' && (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  <label>
+                    Challenge Title
+                    <input
+                      value={editChTitle}
+                      onChange={(e) => setEditChTitle(e.target.value)}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    <label>Thumbnail / Cover Image (Shown across Public &amp; Participant portals)</label>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleImageFileSelect(e.target.files?.[0] || null, setEditChCoverImage)}
+                        style={{ fontSize: '13px', color: 'var(--mu)' }}
+                      />
+                      <input
+                        value={editChCoverImage}
+                        onChange={(e) => setEditChCoverImage(e.target.value)}
+                        placeholder="Or paste image URL: https://..."
+                        style={{ flex: 1, background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </div>
+                    {editChCoverImage && (
+                      <img src={editChCoverImage} alt="Thumbnail preview" style={{ height: '70px', width: '120px', objectFit: 'cover', borderRadius: '6px', marginTop: '6px', border: '1px solid var(--ln)' }} />
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Category
+                      <input
+                        value={editChCat}
+                        onChange={(e) => setEditChCat(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Time Category
+                      <select
+                        value={editChDurationType}
+                        onChange={(e) => setEditChDurationType(e.target.value as 'HOURLY' | 'WEEKLY' | 'MONTHLY')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="HOURLY">Hourly</option>
+                        <option value="WEEKLY">Weekly</option>
+                        <option value="MONTHLY">Monthly</option>
+                      </select>
+                    </label>
+                    <label>
+                      Participation Mode
+                      <select
+                        value={editChParticipationType}
+                        onChange={(e) => setEditChParticipationType(e.target.value as 'Individual' | 'Team')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Team">Team</option>
+                      </select>
+                    </label>
+                    <label>
+                      Status
+                      <select
+                        value={editChStatus}
+                        onChange={(e) => setEditChStatus(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="LIVE">LIVE</option>
+                        <option value="UPCOMING">UPCOMING</option>
+                        <option value="REGISTRATION_OPEN">REGISTRATION_OPEN</option>
+                        <option value="COMPLETED">COMPLETED</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Description
+                    <textarea
+                      value={editChDesc}
+                      onChange={(e) => setEditChDesc(e.target.value)}
+                      rows={3}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Registration Fee (₹)
+                      <input
+                        type="number"
+                        value={editChFee}
+                        onChange={(e) => setEditChFee(e.target.value === '' ? '' : Number(e.target.value))}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Prize Pool
+                      <input
+                        value={editChPrize}
+                        onChange={(e) => setEditChPrize(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {modalState.type === 'edit_hackathon' && (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  <label>
+                    Hackathon Title
+                    <input
+                      value={editHkTitle}
+                      onChange={(e) => setEditHkTitle(e.target.value)}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    <label>Thumbnail / Cover Image (Shown across Public &amp; Participant portals)</label>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleImageFileSelect(e.target.files?.[0] || null, setEditHkCoverImage)}
+                        style={{ fontSize: '13px', color: 'var(--mu)' }}
+                      />
+                      <input
+                        value={editHkCoverImage}
+                        onChange={(e) => setEditHkCoverImage(e.target.value)}
+                        placeholder="Or paste image URL: https://..."
+                        style={{ flex: 1, background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </div>
+                    {editHkCoverImage && (
+                      <img src={editHkCoverImage} alt="Thumbnail preview" style={{ height: '70px', width: '120px', objectFit: 'cover', borderRadius: '6px', marginTop: '6px', border: '1px solid var(--ln)' }} />
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Format
+                      <select
+                        value={editHkFormat}
+                        onChange={(e) => setEditHkFormat(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="ONLINE">ONLINE</option>
+                        <option value="HYBRID">HYBRID</option>
+                        <option value="OFFLINE">OFFLINE</option>
+                      </select>
+                    </label>
+                    <label>
+                      Venue
+                      <input
+                        value={editHkVenue}
+                        onChange={(e) => setEditHkVenue(e.target.value)}
+                        placeholder="Online or City"
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Status
+                      <select
+                        value={editHkStatus}
+                        onChange={(e) => setEditHkStatus(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="UPCOMING">UPCOMING</option>
+                        <option value="LIVE">LIVE</option>
+                        <option value="REGISTRATION_OPEN">REGISTRATION_OPEN</option>
+                        <option value="COMPLETED">COMPLETED</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Category
+                      <input
+                        value={editHkCat}
+                        onChange={(e) => setEditHkCat(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Time Category
+                      <select
+                        value={editHkDurationType}
+                        onChange={(e) => setEditHkDurationType(e.target.value as 'HOURLY' | 'WEEKLY' | 'MONTHLY')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="HOURLY">Hourly</option>
+                        <option value="WEEKLY">Weekly</option>
+                        <option value="MONTHLY">Monthly</option>
+                      </select>
+                    </label>
+                    <label>
+                      Participation Mode
+                      <select
+                        value={editHkParticipationType}
+                        onChange={(e) => setEditHkParticipationType(e.target.value as 'Individual' | 'Team')}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Team">Team</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Description
+                    <textarea
+                      value={editHkDesc}
+                      onChange={(e) => setEditHkDesc(e.target.value)}
+                      rows={3}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <label>
+                      Registration Fee (₹)
+                      <input
+                        type="number"
+                        value={editHkFee}
+                        onChange={(e) => setEditHkFee(e.target.value === '' ? '' : Number(e.target.value))}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                    <label>
+                      Prize Pool
+                      <input
+                        value={editHkPrize}
+                        onChange={(e) => setEditHkPrize(e.target.value)}
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px' }}
+                      />
+                    </label>
+                  </div>
                 </div>
               )}
 
@@ -4353,21 +6497,119 @@ export default function AdminPortalPage() {
                   </label>
                 </div>
               )}
-              {modalState.type === 'view_evaluation' && (
+              {modalState.type === 'unresolved_tie_review' && (
+                <div style={{ display: 'grid', gap: '14px' }}>
+                  <div
+                    style={{
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      border: '1px solid rgba(239, 68, 68, 0.4)',
+                      borderRadius: '10px',
+                      padding: '12px 14px',
+                      fontSize: '13.5px',
+                      color: '#fecaca',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {modalState.data?.error || 'Multiple finalists are tied on both public votes and evaluation marks. Admin review is required before declaring a winner.'}
+                  </div>
+                  {(modalState.data?.tiedCategories || []).map((tc: any, idx: number) => (
+                    <div key={tc.categoryId || idx} className="dlg" style={{ padding: '12px 14px' }}>
+                      <b style={{ display: 'block', marginBottom: '8px', color: '#fff' }}>
+                        Category: {tc.categoryName}
+                      </b>
+                      <div style={{ display: 'grid', gap: '8px' }}>
+                        {(tc.tiedContenders || []).map((c: any) => (
+                          <div
+                            key={c.nominationId}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '8px 10px',
+                              background: 'var(--p2)',
+                              border: '1px solid var(--ln)',
+                              borderRadius: '8px',
+                              fontSize: '13px',
+                            }}
+                          >
+                            <div>
+                              <b>{c.name}</b>
+                              <small style={{ color: 'var(--mu)', display: 'block' }}>{c.title}</small>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <b style={{ color: '#34f5c5' }}>{c.votes} votes</b>
+                              <small style={{ color: 'var(--mu)', display: 'block' }}>
+                                Eval Score: {c.evaluationScore !== null && c.evaluationScore !== undefined ? `${c.evaluationScore}/100` : 'Pending'}
+                              </small>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {modalState.type === 'view_pdf' && (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '13px', color: 'var(--mu)' }}>
+                      Uploaded Document: <b style={{ color: '#fff' }}>{modalState.data?.fileName || 'Presentation_Deck.pdf'}</b>
+                    </span>
+                    {modalState.data?.pdfUrl && (
+                      <a
+                        href={modalState.data.pdfUrl}
+                        download={modalState.data?.fileName || 'Presentation_Deck.pdf'}
+                        className="btn s xs"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        ⬇ Download PDF
+                      </a>
+                    )}
+                  </div>
+                  {modalState.data?.pdfUrl ? (
+                    <iframe
+                      src={modalState.data.pdfUrl}
+                      title={modalState.data?.fileName || 'Presentation Deck'}
+                      style={{
+                        width: '100%',
+                        height: '68vh',
+                        minHeight: '420px',
+                        border: '1px solid var(--ln)',
+                        borderRadius: '8px',
+                        background: '#fff',
+                      }}
+                    />
+                  ) : (
+                    <div style={{ padding: '40px', textAlign: 'center', color: 'var(--mu)' }}>
+                      No PDF file uploaded for this submission.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {modalState.type === 'view_evaluation' && (() => {
+                const d = modalState.data || {};
+                const modalScore =
+                  typeof d.totalScore === 'number'
+                    ? d.totalScore
+                    : getSubmissionScore(d.submissionId || d.submission?.id, d.submission);
+
+                return (
                 <div style={{ display: 'grid', gap: '14px' }}>
                   <div className="dlg" style={{ padding: '12px 16px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div>
                         <b style={{ fontSize: '15px' }}>
-                          {modalState.data?.submission?.code || 'SUB-1024'} · {modalState.data?.submission?.title || 'Checkout flow'}
+                          {d.submission?.code || '—'} · {d.submission?.title || 'Submission'}
                         </b>
                         <small style={{ color: 'var(--mu)', display: 'block' }}>
-                          Evaluator: {modalState.data?.judge?.name || 'Administrator'} ({modalState.data?.judge?.role || 'ADMIN'})
+                          Evaluator: {d.judge?.name || 'Administrator'} ({d.judge?.role || 'ADMIN'})
                         </small>
                       </div>
                       <div style={{ textAlign: 'right' }}>
                         <span style={{ fontSize: '24px', fontWeight: 700, color: '#34f5c5' }}>
-                          {modalState.data?.totalScore || 88}
+                          {modalScore !== null && modalScore !== undefined ? modalScore : '—'}
                         </span>
                         <small style={{ color: 'var(--mu)' }}> / 100</small>
                       </div>
@@ -4381,15 +6623,17 @@ export default function AdminPortalPage() {
                     </h4>
                     <div style={{ border: '1px solid var(--ln)', borderRadius: '6px', overflow: 'hidden' }}>
                       {[
-                        ['Visual Design & Polish', 22, 25],
-                        ['User Experience & Flows', 23, 25],
-                        ['Creativity & Innovation', 18, 20],
-                        ['Technical Execution', 18, 20],
-                        ['Presentation & Documentation', 9, 10],
-                      ].map(([name, defaultScore, max]) => {
-                        const critScore = modalState.data?.scores?.find((s: any) =>
-                          (s.criterion?.name || s.criterionId || '').toLowerCase().includes(name.toString().toLowerCase().split(' ')[0])
-                        )?.score ?? defaultScore;
+                        ['Visual Design & Polish', 'visual', 25],
+                        ['User Experience & Flows', 'ux', 25],
+                        ['Creativity & Innovation', 'creativ', 20],
+                        ['Technical Execution', 'tech', 20],
+                        ['Presentation & Documentation', 'presen', 10],
+                      ].map(([name, key, max]) => {
+                        const found = d.scores?.find((s: any) => {
+                          const cName = (s.criterion?.name || s.criterionId || '').toLowerCase();
+                          return cName.includes(key as string) || (key === 'ux' && cName.includes('user'));
+                        });
+                        const critScore = found !== undefined ? found.score : null;
                         return (
                           <div
                             key={name.toString()}
@@ -4404,7 +6648,7 @@ export default function AdminPortalPage() {
                           >
                             <span>{name}</span>
                             <b>
-                              {critScore} <span style={{ color: 'var(--mu)', fontWeight: 400 }}>/ {max}</span>
+                              {critScore !== null ? critScore : '—'} <span style={{ color: 'var(--mu)', fontWeight: 400 }}>/ {max}</span>
                             </b>
                           </div>
                         );
@@ -4418,25 +6662,26 @@ export default function AdminPortalPage() {
                       Overall Feedback
                     </b>
                     <p style={{ margin: '0 0 10px', fontSize: '13.5px', lineHeight: 1.5 }}>
-                      {modalState.data?.feedback || 'A confident redesign with clear reasoning. The flow reduces effort without hiding important choices.'}
+                      {d.feedback || '—'}
                     </p>
 
                     <b style={{ display: 'block', fontSize: '12.5px', color: '#34f5c5', marginBottom: '4px' }}>
                       Key Strengths
                     </b>
                     <p style={{ margin: '0 0 10px', fontSize: '13.5px', lineHeight: 1.5 }}>
-                      {modalState.data?.strengths || 'Strong hierarchy on the payment step. Thoughtful error recovery.'}
+                      {d.strengths || '—'}
                     </p>
 
                     <b style={{ display: 'block', fontSize: '12.5px', color: 'var(--mu)', marginBottom: '4px' }}>
                       Areas for Improvement
                     </b>
                     <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5 }}>
-                      {modalState.data?.improvementAreas || 'Empty and loading states need more attention. Add accessibility notes.'}
+                      {d.improvementAreas || '—'}
                     </p>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {modalState.type === 'confirm_evaluation' && (
                 <div style={{ display: 'grid', gap: '14px' }}>
@@ -4482,7 +6727,7 @@ export default function AdminPortalPage() {
                   <div className="fld">
                     <label>Shortlisting Tier</label>
                     <div className="chips">
-                      {['Shortlisted', 'As finalist', 'Honorable mention'].map((opt) => (
+                      {['As finalist'].map((opt) => (
                         <button
                           key={opt}
                           className={`chip ${shortlistSelectTier === opt ? 'on' : ''}`}
@@ -4505,6 +6750,145 @@ export default function AdminPortalPage() {
                   </div>
                 </div>
               )}
+              {modalState.type === 'configure_programme' && (
+                <div style={{ display: 'grid', gap: '14px' }}>
+                  <div className="dlg" style={{ padding: '12px 16px' }}>
+                    <b>Configure Award Programme</b>
+                    <small style={{ color: 'var(--mu)', display: 'block' }}>Update title, cycle, status and voting eligibility.</small>
+                  </div>
+                  <label>
+                    Programme Title
+                    <input
+                      type="text"
+                      defaultValue={modalState.data?.title}
+                      id="cfg_prog_title"
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px', marginTop: '4px', color: '#fff' }}
+                    />
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <label>
+                      Year / Cycle
+                      <input
+                        type="text"
+                        defaultValue={modalState.data?.year || '2026'}
+                        id="cfg_prog_year"
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px', marginTop: '4px', color: '#fff' }}
+                      />
+                    </label>
+                    <label>
+                      Status
+                      <select
+                        defaultValue={modalState.data?.status || 'Scheduled'}
+                        id="cfg_prog_status"
+                        style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px', marginTop: '4px', color: '#fff' }}
+                      >
+                        <option value="Open">Open</option>
+                        <option value="Live">Live</option>
+                        <option value="Scheduled">Scheduled</option>
+                        <option value="Closed">Closed</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Scope / Categories
+                    <input
+                      type="text"
+                      defaultValue={modalState.data?.scope || 'Design Innovations'}
+                      id="cfg_prog_scope"
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--ln)', borderRadius: '6px', padding: '8px', marginTop: '4px', color: '#fff' }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {modalState.type === 'view_certificate' && (
+                <div style={{ display: 'grid', gap: '14px' }}>
+                  <div className="dlg" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <b style={{ fontSize: '15px' }}>{modalState.data?.code} · {modalState.data?.awardTitle || 'Official Certificate'}</b>
+                      <small style={{ color: 'var(--mu)', display: 'block' }}>Recipient: {modalState.data?.recipientName} · Event: {modalState.data?.eventName}</small>
+                    </div>
+                    <span className="bd ok" style={{ textTransform: 'uppercase' }}>{modalState.data?.status || 'ACTIVE'}</span>
+                  </div>
+
+                  {/* Certificate visual preview */}
+                  <div
+                    style={{
+                      position: 'relative',
+                      maxWidth: '680px',
+                      margin: '0 auto',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      boxShadow: '0 12px 36px rgba(0,0,0,0.6)',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      background: '#fff',
+                    }}
+                  >
+                    <img
+                      src="/assets/images/certificate_template.jpg"
+                      alt="Certificate Template"
+                      style={{ width: '100%', display: 'block' }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '11.5%',
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '4% 6% 5%',
+                        color: '#0f2441',
+                        textAlign: 'center',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <div style={{ width: '100%' }}>
+                        <h3 style={{ fontFamily: 'Georgia, serif', fontSize: '18px', fontWeight: 700, margin: '0 0 2px', color: '#0f2441' }}>
+                          CERTIFICATE OF ACHIEVEMENT
+                        </h3>
+                        <div style={{ width: '35%', height: '2px', background: '#0f2441', margin: '4px auto 8px' }}></div>
+                        <p style={{ fontSize: '10px', letterSpacing: '0.1em', textTransform: 'uppercase', color: '#475569', fontWeight: 600, margin: '0 0 6px' }}>
+                          PROUDLY PRESENTED TO
+                        </p>
+                        <h1 style={{ fontFamily: 'Georgia, serif', fontSize: '26px', fontWeight: 800, color: '#0a192f', margin: '0 0 4px' }}>
+                          {modalState.data?.recipientName || 'Participant'}
+                        </h1>
+                        <p style={{ fontSize: '11px', color: '#334155', margin: '4px 0' }}>
+                          For exceptional performance, innovation and technical excellence in
+                        </p>
+                        <p style={{ fontSize: '13px', fontWeight: 700, color: '#0f2441', margin: '0 0 2px' }}>
+                          {modalState.data?.eventName || 'Annual Design Challenge 2026'}
+                        </p>
+                        <p style={{ fontSize: '12px', fontWeight: 700, color: '#059669', margin: '0 0 8px' }}>
+                          Awarded: {modalState.data?.awardTitle || 'Certificate of Excellence'}
+                        </p>
+                      </div>
+
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '4px 12px', fontSize: '10px', color: '#475569', width: '80%' }}>
+                        <b>Certificate ID: {modalState.data?.code}</b> · Issued: {new Date(modalState.data?.issuedAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        <div style={{ color: '#059669', fontWeight: 600 }}>✓ Verified Platform Credential</div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', width: '80%', margin: '6px auto 2px' }}>
+                        <div style={{ textAlign: 'center', width: '40%' }}>
+                          <div style={{ fontStyle: 'italic', fontFamily: 'Georgia, cursive', fontWeight: 700, fontSize: '13px', color: '#1e293b' }}>Super Admin</div>
+                          <div style={{ width: '100%', height: '1px', background: '#64748b', margin: '2px 0' }}></div>
+                          <div style={{ fontWeight: 700, fontSize: '9px', color: '#0f172a' }}>Platform Administrator</div>
+                        </div>
+                        <div style={{ textAlign: 'center', width: '40%' }}>
+                          <div style={{ fontStyle: 'italic', fontFamily: 'Georgia, cursive', fontWeight: 700, fontSize: '13px', color: '#1e293b' }}>Dr. Nikhil Menon</div>
+                          <div style={{ width: '100%', height: '1px', background: '#64748b', margin: '2px 0' }}></div>
+                          <div style={{ fontWeight: 700, fontSize: '9px', color: '#0f172a' }}>Lead Jury Chairperson</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="ft">
@@ -4514,9 +6898,40 @@ export default function AdminPortalPage() {
               >
                 Close
               </button>
+              {modalState.type === 'configure_programme' && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    showToast('Programme configuration saved successfully!');
+                    setModalState({ isOpen: false, title: '', type: '' });
+                  }}
+                >
+                  Save Configuration
+                </button>
+              )}
+              {modalState.type === 'issue_certificate' && (
+                <button className="btn" onClick={handleIssueCertificateDirect}>
+                  Issue Certificate to Participant
+                </button>
+              )}
               {modalState.type === 'create_challenge' && (
                 <button className="btn" onClick={handleCreateChallenge}>
                   Publish challenge
+                </button>
+              )}
+              {modalState.type === 'create_hackathon' && (
+                <button className="btn" onClick={handleCreateHackathon}>
+                  Publish hackathon
+                </button>
+              )}
+              {modalState.type === 'edit_challenge' && (
+                <button className="btn" onClick={handleUpdateChallenge}>
+                  Save changes
+                </button>
+              )}
+              {modalState.type === 'edit_hackathon' && (
+                <button className="btn" onClick={handleUpdateHackathon}>
+                  Save changes
                 </button>
               )}
               {modalState.type === 'suspend_participant' && (
@@ -4543,6 +6958,7 @@ export default function AdminPortalPage() {
                     setModalState({ isOpen: false, title: '', type: '' });
                     if (sub) {
                       handleSelectSubForEval(sub);
+                      setCurModule(7);
                       setCurTab(0);
                     }
                   }}
@@ -4565,6 +6981,524 @@ export default function AdminPortalPage() {
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal (Requirement 2: Perfectly Centered on Screen) */}
+      {confirmModal && confirmModal.isOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100000,
+            background: 'rgba(5, 8, 6, 0.88)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmModal(null);
+          }}
+        >
+          <div
+            style={{
+              background: '#0d1612',
+              border: '1px solid rgba(52, 245, 197, 0.35)',
+              borderRadius: '20px',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.95), 0 0 40px rgba(52, 245, 197, 0.2)',
+              width: '100%',
+              maxWidth: '460px',
+              overflow: 'hidden',
+              margin: 'auto',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '16px 22px',
+                borderBottom: '1px solid var(--ln)',
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: '17px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>⚠️</span> {confirmModal.title}
+              </h3>
+              <button
+                className="btn s xs"
+                onClick={() => setConfirmModal(null)}
+                style={{ width: '28px', height: '28px', padding: 0, lineHeight: 1 }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: '22px 24px' }}>
+              <p style={{ margin: 0, fontSize: '14.5px', lineHeight: 1.6, color: '#e6ece8' }}>
+                {confirmModal.message}
+              </p>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '12px',
+                padding: '16px 24px',
+                borderTop: '1px solid var(--ln)',
+                background: 'rgba(0,0,0,0.2)',
+              }}
+            >
+              <button
+                className="btn s"
+                onClick={() => setConfirmModal(null)}
+                style={{ minWidth: '80px', padding: '9px 18px' }}
+              >
+                {confirmModal.cancelLabel || 'Cancel'}
+              </button>
+              <button
+                className="btn"
+                onClick={confirmModal.onConfirm}
+                style={{ background: '#2f9e63', color: '#fff', minWidth: '90px', fontWeight: 600, padding: '9px 18px' }}
+              >
+                {confirmModal.confirmLabel || 'Confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Elaborate Team Details Modal */}
+      {selectedTeamForDetails && (() => {
+        const t = selectedTeamForDetails;
+        const rawMembers: any[] = t.computedMembers || t.members || [];
+        const hasLeader = rawMembers.some((m: any) => m.userId === t.leaderId || m.user?.id === t.leaderId);
+        const fullMemberList = hasLeader
+          ? rawMembers
+          : (t.leader ? [{ id: `lead-${t.id}`, role: 'Leader', joinedAt: t.createdAt, user: t.leader }, ...rawMembers] : rawMembers);
+        const isReady = fullMemberList.length >= 2;
+        const invitations = t.invitations || [];
+        const submissions = t.submissions || [];
+
+        return (
+          <div className="ov open" onClick={() => setSelectedTeamForDetails(null)}>
+            <div
+              className="md"
+              style={{
+                maxWidth: '780px',
+                width: '100%',
+                maxHeight: '88vh',
+                overflowY: 'auto',
+                padding: '24px',
+                background: '#0d1612',
+                border: '1px solid rgba(52, 245, 197, 0.35)',
+                borderRadius: '16px',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.95), 0 0 40px rgba(52, 245, 197, 0.15)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  borderBottom: '1px solid var(--ln)',
+                  paddingBottom: '16px',
+                  marginBottom: '20px',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <h2 style={{ margin: 0, fontSize: '20px', color: '#fff', fontWeight: 700 }}>
+                      {t.name}
+                    </h2>
+                    <span
+                      style={{
+                        fontFamily: 'monospace',
+                        fontWeight: 700,
+                        fontSize: '12px',
+                        padding: '2px 8px',
+                        background: 'var(--p)',
+                        border: '1px solid var(--ln)',
+                        borderRadius: '4px',
+                        color: '#34f5c5',
+                      }}
+                    >
+                      {t.code}
+                    </span>
+                    {isReady ? (
+                      <span className="bd ok" style={{ fontSize: '11px' }}>
+                        Eligible Team ({fullMemberList.length} Members)
+                      </span>
+                    ) : (
+                      <span className="bd wa" style={{ fontSize: '11px' }}>
+                        Incomplete Team (Needs ≥2 Members)
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--mu)', marginTop: '4px' }}>
+                    Created on {t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'}
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedTeamForDetails(null)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--mu)',
+                    fontSize: '22px',
+                    cursor: 'pointer',
+                    lineHeight: 1,
+                    padding: '4px 8px',
+                  }}
+                  title="Close modal"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Competition & Info Card */}
+              <div
+                style={{
+                  background: 'var(--p)',
+                  border: '1px solid var(--ln)',
+                  borderRadius: '8px',
+                  padding: '14px 18px',
+                  marginBottom: '20px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: '14px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '11px', color: 'var(--mu)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Associated Competition</div>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#fff', marginTop: '3px' }}>
+                    {t.challenge ? `Challenge: ${t.challenge.title} (${t.challenge.code})` : t.hackathon ? `Hackathon: ${t.hackathon.title} (${t.hackathon.code})` : 'Platform Open Team (No linked competition)'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: 'var(--mu)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Team Roster Capacity</div>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#34f5c5', marginTop: '3px' }}>
+                    {fullMemberList.length} of 4 Max Members
+                  </div>
+                </div>
+                {t.description && (
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <div style={{ fontSize: '11px', color: 'var(--mu)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Description</div>
+                    <div style={{ fontSize: '13px', color: 'var(--tx)', marginTop: '3px', lineHeight: 1.5 }}>
+                      {t.description}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Team Leader Section */}
+              <div style={{ marginBottom: '22px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                  <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#fff' }}>👑 Team Leader</h3>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '16px',
+                    background: 'var(--p)',
+                    border: '1px solid rgba(52, 245, 197, 0.3)',
+                    borderRadius: '8px',
+                    padding: '14px 16px',
+                  }}
+                >
+                  {t.leader?.profilePicture ? (
+                    <img
+                      src={t.leader.profilePicture}
+                      alt={t.leader.name || 'Leader'}
+                      style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '50%',
+                        objectFit: 'cover',
+                        border: '2px solid #34f5c5',
+                        flexShrink: 0,
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '50%',
+                        background: 'var(--gd)',
+                        border: '2px solid #34f5c5',
+                        color: '#34f5c5',
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontWeight: 700,
+                        fontSize: '16px',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {t.leader?.avatarInitials || (t.leader?.name ? t.leader.name.slice(0, 2).toUpperCase() : 'TL')}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <b style={{ fontSize: '15px', color: '#fff' }}>{t.leader?.name || 'Leader'}</b>
+                      <span className="bd ok" style={{ fontSize: '10px', padding: '1px 6px' }}>Leader</span>
+                    </div>
+                    <span style={{ fontSize: '13px', color: 'var(--mu)' }}>{t.leader?.email || '—'}</span>
+                    {t.leader?.qualification && (
+                      <span style={{ fontSize: '11px', color: 'var(--tx)', marginTop: '2px' }}>
+                        🎓 {t.leader.qualification}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Team Members List */}
+              <div style={{ marginBottom: '22px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                  <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#fff' }}>
+                    👥 Team Members ({fullMemberList.length} / 4)
+                  </h3>
+                  <span style={{ fontSize: '12px', color: 'var(--mu)' }}>
+                    {4 - fullMemberList.length} open slot{4 - fullMemberList.length !== 1 ? 's' : ''} remaining
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '10px' }}>
+                  {fullMemberList.map((m: any, idx: number) => {
+                    const u = m.user || {};
+                    const isLeader = m.role?.toLowerCase() === 'leader' || u.id === t.leaderId;
+                    return (
+                      <div
+                        key={m.id || idx}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '12px',
+                          background: 'var(--p)',
+                          border: isLeader ? '1px solid rgba(52, 245, 197, 0.25)' : '1px solid var(--ln)',
+                          borderRadius: '8px',
+                          padding: '12px 14px',
+                        }}
+                      >
+                        {u.profilePicture ? (
+                          <img
+                            src={u.profilePicture}
+                            alt={u.name || 'Member'}
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: '50%',
+                              objectFit: 'cover',
+                              border: '1px solid var(--ln)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: '50%',
+                              background: 'var(--gd)',
+                              border: '1px solid var(--gf)',
+                              color: '#34f5c5',
+                              display: 'grid',
+                              placeItems: 'center',
+                              fontWeight: 700,
+                              fontSize: '13px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {u.avatarInitials || (u.name ? u.name.slice(0, 2).toUpperCase() : 'TM')}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <b
+                              style={{
+                                fontSize: '14px',
+                                color: '#fff',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {u.name || 'Team Member'}
+                            </b>
+                            <span
+                              className={`bd ${isLeader ? 'ok' : ''}`}
+                              style={{
+                                fontSize: '10px',
+                                padding: '1px 6px',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {isLeader ? 'Leader' : (m.role || 'Member')}
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              color: 'var(--mu)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {u.email || '—'}
+                          </span>
+                          {u.qualification && (
+                            <span style={{ fontSize: '11px', color: 'var(--tx)', marginTop: '1px' }}>
+                              🎓 {u.qualification}
+                            </span>
+                          )}
+                          {m.joinedAt && (
+                            <span style={{ fontSize: '10px', color: 'var(--mu)' }}>
+                              Joined {new Date(m.joinedAt).toLocaleDateString()}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Invitations Section */}
+              {invitations.length > 0 && (
+                <div style={{ marginBottom: '22px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#fff' }}>
+                      ✉️ Invitations History ({invitations.length})
+                    </h3>
+                  </div>
+                  <div className="tw" style={{ margin: 0 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Invitee</th>
+                          <th>Email</th>
+                          <th>Status</th>
+                          <th>Invited Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {invitations.map((inv: any) => (
+                          <tr key={inv.id}>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                {inv.inviteeProfilePicture ? (
+                                  <img
+                                    src={inv.inviteeProfilePicture}
+                                    alt={inv.inviteeName || inv.email}
+                                    style={{
+                                      width: '28px',
+                                      height: '28px',
+                                      borderRadius: '50%',
+                                      objectFit: 'cover',
+                                      border: '1px solid var(--ln)',
+                                    }}
+                                  />
+                                ) : (
+                                  <div
+                                    style={{
+                                      width: '28px',
+                                      height: '28px',
+                                      borderRadius: '50%',
+                                      background: 'var(--gd)',
+                                      border: '1px solid var(--gf)',
+                                      color: '#34f5c5',
+                                      display: 'grid',
+                                      placeItems: 'center',
+                                      fontWeight: 700,
+                                      fontSize: '10px',
+                                    }}
+                                  >
+                                    {inv.inviteeAvatarInitials || (inv.inviteeName ? inv.inviteeName.slice(0, 2).toUpperCase() : 'IN')}
+                                  </div>
+                                )}
+                                <span style={{ fontWeight: 600, fontSize: '13px' }}>
+                                  {inv.inviteeName || inv.email.split('@')[0]}
+                                </span>
+                              </div>
+                            </td>
+                            <td style={{ fontSize: '13px', color: 'var(--mu)' }}>{inv.email}</td>
+                            <td>
+                              <span
+                                className={`bd ${inv.status === 'Accepted' ? 'ok' : inv.status === 'Pending' ? 'wa' : ''}`}
+                                style={{ fontSize: '11px' }}
+                              >
+                                {inv.status}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: '12px', color: 'var(--mu)' }}>
+                              {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Submissions Section */}
+              {submissions.length > 0 && (
+                <div style={{ marginBottom: '22px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#fff' }}>
+                      🚀 Submissions ({submissions.length})
+                    </h3>
+                  </div>
+                  <div className="tw" style={{ margin: 0 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Title</th>
+                          <th>Status</th>
+                          <th>Submitted Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {submissions.map((sub: any) => (
+                          <tr key={sub.id}>
+                            <td><b>{sub.title || sub.code || 'Project Submission'}</b></td>
+                            <td><span className="bd ok">{sub.status || 'SUBMITTED'}</span></td>
+                            <td style={{ fontSize: '12px', color: 'var(--mu)' }}>
+                              {sub.createdAt ? new Date(sub.createdAt).toLocaleDateString() : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal Footer */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  borderTop: '1px solid var(--ln)',
+                  paddingTop: '16px',
+                  marginTop: '10px',
+                }}
+              >
+                <button
+                  className="btn s"
+                  onClick={() => setSelectedTeamForDetails(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

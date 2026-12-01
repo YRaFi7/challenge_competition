@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import ForgotPasswordModal from '@/components/auth/ForgotPasswordModal';
 
@@ -79,12 +80,11 @@ function AdminLoginInner() {
           position: relative;
           z-index: 1;
           width: min(440px, 100%);
-          background: rgba(14, 20, 16, 0.94);
+          background: rgba(14, 20, 16, 0.98);
           border: 1px solid rgba(180, 83, 77, 0.3);
           border-radius: 20px;
           padding: 36px 30px;
           box-shadow: 0 30px 60px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-          backdrop-filter: blur(16px);
         }
 
         .auth-header {
@@ -302,9 +302,9 @@ function AdminLoginInner() {
           <div style={{ color: '#8b9890', fontSize: '12px', marginBottom: '8px' }}>
             🔒 Public administrator registration is restricted.
           </div>
-          <a href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
+          <Link href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
             ← Return to Portal Selection
-          </a>
+          </Link>
         </div>
       </div>
 

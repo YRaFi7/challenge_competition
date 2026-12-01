@@ -1,32 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
+import { getVerifiedVoteCountMap } from '@/lib/voting';
 
 export async function GET() {
   try {
     const sessionUser = await getSessionUser();
 
-    const categories = await prisma.awardCategory.findMany({
+    const categoriesRaw = await prisma.awardCategory.findMany({
       include: {
         nominations: {
           where: {
-            status: { in: ['FINALIST', 'SHORTLISTED', 'WINNER'] },
+            status: { in: ['FINALIST', 'WINNER'] },
+            OR: [
+              { submissionId: null },
+              { submission: { status: { not: 'DRAFT' } } },
+            ],
           },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           include: {
             submission: {
               include: {
                 files: true,
                 user: { select: { id: true, name: true, avatarInitials: true, profilePicture: true } },
+                team: { select: { id: true, name: true, code: true } },
                 challenge: true,
+                hackathon: true,
+                evaluations: {
+                  where: { status: { in: ['SUBMITTED', 'COMPLETED'] } },
+                  select: { id: true, status: true, totalScore: true },
+                },
               },
             },
           },
         },
-        votingCampaigns: true,
+        votingCampaigns: {
+          orderBy: { startDate: 'desc' },
+        },
       },
     });
 
-    const winners = await prisma.winner.findMany({
+    const winnersRaw = await prisma.winner.findMany({
       include: {
         nomination: {
           include: { category: true, submission: true },
@@ -35,19 +49,59 @@ export async function GET() {
       orderBy: { publishedAt: 'desc' },
     });
 
-    // If user is logged in, fetch their votes to display voting status and disable buttons
+    const allNomIds = new Set<string>();
+    for (const cat of categoriesRaw) {
+      for (const n of cat.nominations) allNomIds.add(n.id);
+    }
+    for (const w of winnersRaw) {
+      if (w.nomination?.id) allNomIds.add(w.nomination.id);
+    }
+
+    const voteCountMap = await getVerifiedVoteCountMap(prisma, Array.from(allNomIds));
+
+    const categories = categoriesRaw.map((cat) => ({
+      ...cat,
+      nominations: cat.nominations.map((n) => ({
+        ...n,
+        voteCount: voteCountMap.get(n.id) ?? 0,
+      })),
+    }));
+
+    const winners = winnersRaw.map((w) => ({
+      ...w,
+      nomination: w.nomination
+        ? {
+            ...w.nomination,
+            voteCount: voteCountMap.get(w.nomination.id) ?? 0,
+          }
+        : w.nomination,
+    }));
+
+    // If user is logged in, fetch their verified votes to display voting status and disable buttons
     let userVotes: { id: string; categoryId: string | null; nominationId: string }[] = [];
     if (sessionUser) {
       userVotes = await prisma.vote.findMany({
         where: {
+          isVerified: true,
           OR: [
             { userId: sessionUser.id },
-            { voterEmail: sessionUser.email.toLowerCase() },
+            { voterEmail: sessionUser.email.trim().toLowerCase() },
           ],
         },
         select: { id: true, categoryId: true, nominationId: true },
       });
     }
+
+    // Sort categories in the user-specified order: People's Choice · UI, Best UX Design, Design Excellence, Hackathon
+    const desiredOrder = ['People’s Choice · UI', 'Best UX Design', 'Design Excellence', 'Hackathon'];
+    categories.sort((a, b) => {
+      const idxA = desiredOrder.findIndex((o) => a.name.toLowerCase().includes(o.toLowerCase()));
+      const idxB = desiredOrder.findIndex((o) => b.name.toLowerCase().includes(o.toLowerCase()));
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.name.localeCompare(b.name);
+    });
 
     return NextResponse.json({
       categories,
@@ -78,19 +132,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { action, email, code, nominationId, categoryId } = body;
 
-    // Validate email presence
-    if (!email) {
-      return NextResponse.json(
-        { error: 'Email address is required.' },
-        { status: 400 }
-      );
-    }
-
-    // STRICT REQUIREMENT 5: Verify entered email matches the authenticated user's registered email
-    const normalizedInputEmail = email.trim().toLowerCase();
+    // Validate email presence or use authenticated user's session email
     const registeredEmail = sessionUser.email.trim().toLowerCase();
+    const normalizedInputEmail = (email || sessionUser.email).trim().toLowerCase();
 
-    if (normalizedInputEmail !== registeredEmail) {
+    if (email && normalizedInputEmail !== registeredEmail) {
       return NextResponse.json(
         { error: 'Invalid Email Address. Please enter the email address you used during registration.' },
         { status: 400 }
@@ -99,15 +145,42 @@ export async function POST(req: NextRequest) {
 
     // Step 1: Send verification code / Pre-validation
     if (action === 'send_code') {
-      const targetCategoryId = categoryId;
+      let targetCategoryId = categoryId;
+      if (nominationId) {
+        const nom = await prisma.nomination.findUnique({
+          where: { id: nominationId },
+          include: { submission: { select: { status: true } } },
+        });
+        if (!nom) {
+          return NextResponse.json({ error: 'Selected finalist nomination was not found.' }, { status: 404 });
+        }
+        if (nom.status !== 'FINALIST') {
+          return NextResponse.json({ error: 'Voting is only open for designated finalists.' }, { status: 400 });
+        }
+        if (nom.submission?.status === 'DRAFT') {
+          return NextResponse.json({ error: 'Draft submissions cannot receive votes.' }, { status: 400 });
+        }
+        targetCategoryId = nom.categoryId;
+      }
 
-      // Check if user already voted in this category
       if (targetCategoryId) {
+        const campaign = await prisma.votingCampaign.findFirst({
+          where: { categoryId: targetCategoryId },
+          orderBy: { startDate: 'desc' },
+        });
+        if (campaign && (campaign.status === 'Closed' || (campaign.endDate && Date.now() > new Date(campaign.endDate).getTime()))) {
+          return NextResponse.json(
+            { error: 'Voting has closed. The public voting period has ended.' },
+            { status: 400 }
+          );
+        }
+
         const existingVote = await prisma.vote.findFirst({
           where: {
             OR: [
               { userId: sessionUser.id, categoryId: targetCategoryId },
               { voterEmail: registeredEmail, categoryId: targetCategoryId },
+              ...(nominationId ? [{ voterEmail: registeredEmail, nominationId }] : []),
             ],
           },
         });
@@ -140,39 +213,63 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const nomination = await prisma.nomination.findUnique({
-        where: { id: nominationId },
-      });
-      if (!nomination) {
-        return NextResponse.json({ error: 'Nomination not found' }, { status: 404 });
-      }
-
-      const resolvedCategoryId = nomination.categoryId;
-
-      // STRICT REQUIREMENT 6: Check database before accepting vote
-      const existingVote = await prisma.vote.findFirst({
-        where: {
-          OR: [
-            { userId: sessionUser.id, categoryId: resolvedCategoryId },
-            { voterEmail: registeredEmail, categoryId: resolvedCategoryId },
-          ],
-        },
-      });
-
-      if (existingVote) {
-        return NextResponse.json(
-          { error: 'You have already voted. Multiple votes are not allowed.', alreadyVoted: true },
-          { status: 400 }
-        );
-      }
-
-      // Handle simultaneous voting safely in database transaction with atomic unique constraints
+      // Handle simultaneous voting safely inside an atomic transaction using verified DB identifiers only
       try {
         const result = await prisma.$transaction(async (tx) => {
+          const nomination = await tx.nomination.findUnique({
+            where: { id: nominationId },
+            include: { submission: { select: { status: true } } },
+          });
+
+          if (!nomination) {
+            throw Object.assign(new Error('Nomination not found'), { statusCode: 404 });
+          }
+          if (nomination.status !== 'FINALIST') {
+            throw Object.assign(new Error('Voting is only open for designated finalists.'), { statusCode: 400 });
+          }
+          if (nomination.submission?.status === 'DRAFT') {
+            throw Object.assign(new Error('Draft submissions cannot receive public votes.'), { statusCode: 400 });
+          }
+
+          const resolvedCategoryId = nomination.categoryId;
+
+          const campaign = await tx.votingCampaign.findFirst({
+            where: { categoryId: resolvedCategoryId },
+            orderBy: { startDate: 'desc' },
+          });
+
+          if (campaign) {
+            const isExpired = campaign.endDate ? Date.now() > new Date(campaign.endDate).getTime() : false;
+            if (isExpired || campaign.status === 'Closed') {
+              throw Object.assign(
+                new Error('Voting has closed. The 24-hour public voting period has ended.'),
+                { statusCode: 400 }
+              );
+            }
+          }
+
+          const existingVote = await tx.vote.findFirst({
+            where: {
+              OR: [
+                { userId: sessionUser.id, categoryId: resolvedCategoryId },
+                { voterEmail: registeredEmail, categoryId: resolvedCategoryId },
+                { voterEmail: registeredEmail, nominationId: nomination.id },
+              ],
+            },
+          });
+
+          if (existingVote) {
+            throw Object.assign(
+              new Error('You have already voted. Multiple votes are not allowed.'),
+              { statusCode: 400, alreadyVoted: true }
+            );
+          }
+
           const newVote = await tx.vote.create({
             data: {
-              nominationId,
+              nominationId: nomination.id,
               categoryId: resolvedCategoryId,
+              campaignId: campaign?.id || null,
               userId: sessionUser.id,
               voterEmail: registeredEmail,
               verificationCode: code || '482107',
@@ -181,26 +278,34 @@ export async function POST(req: NextRequest) {
             },
           });
 
-          await tx.nomination.update({
-            where: { id: nominationId },
-            data: { voteCount: { increment: 1 } },
+          // Recompute exact verified vote count directly from Vote rows to prevent counter drift
+          const exactCount = await tx.vote.count({
+            where: { nominationId: nomination.id, isVerified: true },
           });
 
-          return newVote;
+          await tx.nomination.update({
+            where: { id: nomination.id },
+            data: { voteCount: exactCount },
+          });
+
+          return { newVote, exactCount };
         });
 
         return NextResponse.json({
           success: true,
-          vote: result,
+          vote: result.newVote,
+          nominationVoteCount: result.exactCount,
           message: 'Vote recorded successfully!',
         });
       } catch (dbError: any) {
-        // Unique constraint violation P2002
-        if (dbError.code === 'P2002') {
+        if (dbError?.alreadyVoted || dbError?.code === 'P2002') {
           return NextResponse.json(
             { error: 'You have already voted. Multiple votes are not allowed.', alreadyVoted: true },
             { status: 400 }
           );
+        }
+        if (dbError?.statusCode) {
+          return NextResponse.json({ error: dbError.message }, { status: dbError.statusCode });
         }
         throw dbError;
       }

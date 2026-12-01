@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 function JudgeRegisterInner() {
@@ -490,13 +491,13 @@ function JudgeRegisterInner() {
 
         <div className="auth-footer">
           Already approved as a Judge?{' '}
-          <a href={`/auth/judge/login?redirect=${encodeURIComponent(redirectTarget)}`}>
-            Sign in to Judge Portal
-          </a>
+          <Link href={`/auth/judge/login?redirect=${encodeURIComponent(redirectTarget)}`}>
+            Sign in here
+          </Link>
           <div style={{ marginTop: '10px' }}>
-            <a href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
-              ← Return to Portal Selection
-            </a>
+            <Link href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
+              ← Return to Home
+            </Link>
           </div>
         </div>
       </div>

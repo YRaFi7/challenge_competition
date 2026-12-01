@@ -2,6 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 
+const defaultParticipantAvatars: Record<string, string> = {
+  'meera@mail.com': 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
+  'rahul@mail.com': 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80',
+  'sana@mail.com': 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=500&auto=format&fit=crop&q=80',
+  'maya@mail.com': 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=500&auto=format&fit=crop&q=80',
+  'dkim@mail.com': 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=500&auto=format&fit=crop&q=80',
+  'lena.f@mail.com': 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=500&auto=format&fit=crop&q=80',
+  'omar@mail.com': 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=500&auto=format&fit=crop&q=80',
+  'ivy@mail.com': 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=500&auto=format&fit=crop&q=80',
+};
+
 export async function GET(req: NextRequest) {
   try {
     const user = await getSessionUser();
@@ -37,6 +48,7 @@ export async function GET(req: NextRequest) {
             },
           },
           submissions: {
+            where: { status: { not: 'DRAFT' } },
             select: {
               id: true,
               code: true,
@@ -62,7 +74,17 @@ export async function GET(req: NextRequest) {
         orderBy: { name: 'asc' },
       });
 
-      return NextResponse.json({ participants });
+      const enhancedParticipants = participants.map((p, idx) => {
+        const fallbackAv =
+          defaultParticipantAvatars[p.email.toLowerCase()] ||
+          `https://images.unsplash.com/photo-${1530000000000 + (idx % 10) * 1000000}?w=500&auto=format&fit=crop&q=80`;
+        return {
+          ...p,
+          profilePicture: p.profilePicture || fallbackAv,
+        };
+      });
+
+      return NextResponse.json({ participants: enhancedParticipants });
     }
 
     const isAdmin = user.role === 'SUPER_ADMIN' || user.role === 'ADMIN';
@@ -113,7 +135,41 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: 'desc' },
     });
 
-    return NextResponse.json({ teams, receivedInvitations });
+    // Collect all invite emails to batch fetch invited user profiles
+    const inviteEmails = Array.from(
+      new Set(teams.flatMap((t) => t.invitations.map((i) => i.email.toLowerCase())))
+    );
+    const invitedUsers = inviteEmails.length > 0 ? await prisma.user.findMany({
+      where: {
+        email: { in: inviteEmails, mode: 'insensitive' },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatarInitials: true,
+        profilePicture: true,
+      },
+    }) : [];
+
+    const userMap = new Map(invitedUsers.map((u) => [u.email.toLowerCase(), u]));
+
+    const enhancedTeams = teams.map((t) => ({
+      ...t,
+      invitations: t.invitations.map((inv) => {
+        const u = userMap.get(inv.email.toLowerCase());
+        const pic = u?.profilePicture || defaultParticipantAvatars[inv.email.toLowerCase()] || null;
+        return {
+          ...inv,
+          inviteeName: u?.name || inv.email.split('@')[0],
+          inviteeProfilePicture: pic,
+          inviteeAvatarInitials: u?.avatarInitials || (u?.name ? u.name.slice(0, 2).toUpperCase() : inv.email.slice(0, 2).toUpperCase()),
+          user: u || null,
+        };
+      }),
+    }));
+
+    return NextResponse.json({ teams: enhancedTeams, receivedInvitations });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
@@ -177,7 +233,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Only team leader can invite members' }, { status: 403 });
       }
       if (team.members.length >= 4) {
-        return NextResponse.json({ error: 'Maximum team size (4 members) has been reached.' }, { status: 400 });
+        return NextResponse.json({ error: 'Teammates limit reached. Maximum 4 members allowed in a team.', limitReached: true }, { status: 400 });
       }
 
       // Check if user is already a member
@@ -214,12 +270,40 @@ export async function POST(req: NextRequest) {
             title: `Team invitation: ${team.name}`,
             message: `${user.name} invited you to join ${team.name} for Group Projects.`,
             type: 'Teams',
-            link: '#teams',
+            link: `invitation:${invitation.id}`,
           },
         });
       }
 
-      return NextResponse.json({ success: true, invitation, message: `Invitation sent to ${targetEmail}` });
+      const enhancedInvitation = {
+        ...invitation,
+        inviteeName: existingUser?.name || targetEmail.split('@')[0],
+        inviteeProfilePicture: existingUser?.profilePicture || defaultParticipantAvatars[targetEmail] || null,
+        inviteeAvatarInitials: existingUser?.avatarInitials || (existingUser?.name ? existingUser.name.slice(0, 2).toUpperCase() : targetEmail.slice(0, 2).toUpperCase()),
+        user: existingUser || null,
+      };
+
+      return NextResponse.json({ success: true, invitation: enhancedInvitation, message: `Invitation sent to ${targetEmail}` });
+    }
+
+    // Check invitation status
+    if (action === 'check_invite') {
+      if (!invitationId) return NextResponse.json({ error: 'invitationId required' }, { status: 400 });
+      const invitation = await prisma.teamInvitation.findUnique({
+        where: { id: invitationId },
+        include: {
+          team: {
+            include: {
+              members: true,
+              leader: { select: { id: true, name: true, email: true } },
+            },
+          },
+        },
+      });
+      if (!invitation || invitation.status === 'Cancelled' || (invitation.status === 'Pending' && invitation.team.members.length >= 4)) {
+        return NextResponse.json({ valid: false, expired: true, message: 'Invitation expired' });
+      }
+      return NextResponse.json({ valid: true, invitation });
     }
 
     // Respond to invitation (Accept or Reject)
@@ -240,8 +324,8 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      if (!invitation) {
-        return NextResponse.json({ error: 'Invitation not found.' }, { status: 404 });
+      if (!invitation || invitation.status === 'Cancelled') {
+        return NextResponse.json({ error: 'Invitation expired', expired: true }, { status: 400 });
       }
 
       // Verify that the logged-in user is the recipient of the invitation
@@ -251,7 +335,7 @@ export async function POST(req: NextRequest) {
 
       if (decision === 'accept') {
         if (invitation.team.members.length >= 4) {
-          return NextResponse.json({ error: 'This team has already reached its maximum capacity of 4 members.' }, { status: 400 });
+          return NextResponse.json({ error: 'Invitation expired', expired: true, teamFull: true }, { status: 400 });
         }
 
         // Add member if not already added
@@ -272,12 +356,12 @@ export async function POST(req: NextRequest) {
           data: { status: 'Accepted' },
         });
 
-        // Notify team leader
+        // Notify team leader (Requirement 1.1: request accepted)
         await prisma.notification.create({
           data: {
             userId: invitation.team.leaderId,
-            title: 'Invitation Accepted',
-            message: `${user.name} accepted your invitation to join ${invitation.team.name}!`,
+            title: 'Request accepted',
+            message: `${user.name} accepted your team invitation to join ${invitation.team.name}!`,
             type: 'Teams',
             link: '#teams',
           },
@@ -308,12 +392,12 @@ export async function POST(req: NextRequest) {
           data: { status: 'Rejected' },
         });
 
-        // Notify team leader
+        // Notify team leader (Requirement 1.2: request rejected)
         await prisma.notification.create({
           data: {
             userId: invitation.team.leaderId,
-            title: 'Invitation Declined',
-            message: `${user.name} declined the invitation to join ${invitation.team.name}.`,
+            title: 'Request rejected',
+            message: `${user.name} rejected your team invitation to join ${invitation.team.name}.`,
             type: 'Teams',
             link: '#teams',
           },
@@ -327,9 +411,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Cancel invite
+    // Cancel invite (Requirement 5)
     if (action === 'cancel_invite') {
-      await prisma.teamInvitation.delete({ where: { id: invitationId } });
+      if (!invitationId) return NextResponse.json({ error: 'invitationId required' }, { status: 400 });
+      await prisma.teamInvitation.update({
+        where: { id: invitationId },
+        data: { status: 'Cancelled' },
+      });
       return NextResponse.json({ success: true, message: 'Invitation cancelled.' });
     }
 

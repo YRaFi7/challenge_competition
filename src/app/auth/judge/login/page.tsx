@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import ForgotPasswordModal from '@/components/auth/ForgotPasswordModal';
 
@@ -305,13 +306,13 @@ function JudgeLoginInner() {
 
         <div className="auth-footer">
           New judge applicant?{' '}
-          <a href={`/auth/judge/register?redirect=${encodeURIComponent(redirectTarget)}`}>
+          <Link href={`/auth/judge/register?redirect=${encodeURIComponent(redirectTarget)}`}>
             Apply as Judge
-          </a>
+          </Link>
           <div style={{ marginTop: '10px' }}>
-            <a href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
+            <Link href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
               ← Return to Portal Selection
-            </a>
+            </Link>
           </div>
         </div>
       </div>

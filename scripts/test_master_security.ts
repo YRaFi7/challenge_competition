@@ -220,7 +220,7 @@ async function runMasterSecurityTests() {
       dbPart.phone === '9123456780' &&
       dbPart.profilePicture !== null &&
       dbPart.role === 'PARTICIPANT',
-      'All 9 registration fields correctly saved in PostgreSQL User model'
+      'All 9 registration fields correctly saved in User model'
     );
 
     // -------------------------------------------------------------

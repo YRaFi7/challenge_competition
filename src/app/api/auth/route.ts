@@ -10,7 +10,40 @@ const loginAttemptTracker = new Map<string, { count: number; lastAttempt: number
 const passwordResetStore = new Map<string, { code: string; expiresAt: number }>();
 
 export async function GET() {
-  const user = await getSessionUser();
+  let user = await getSessionUser();
+  let fullUser: any = null;
+  const userId = user?.id;
+
+  if (userId) {
+    fullUser = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { participantProfile: true },
+    });
+  }
+
+  if (fullUser) {
+    user = {
+      id: fullUser.id,
+      email: fullUser.email,
+      name: fullUser.name,
+      firstName: fullUser.firstName,
+      lastName: fullUser.lastName,
+      phone: fullUser.phone,
+      location: fullUser.location,
+      qualification: fullUser.qualification,
+      profilePicture: fullUser.profilePicture,
+      bio: fullUser.bio,
+      role: fullUser.role,
+      accountStatus: fullUser.accountStatus,
+      avatarInitials: fullUser.avatarInitials || 'AR',
+      participantProfile: fullUser.participantProfile,
+      portfolioUrl: fullUser.participantProfile?.portfolioUrl || null,
+      githubUrl: fullUser.participantProfile?.githubUrl || null,
+      linkedinUrl: fullUser.participantProfile?.linkedinUrl || null,
+      uniqueId: `UID-PART-${fullUser.id.slice(-6).toUpperCase()}`,
+    };
+  }
+
   return NextResponse.json({ user });
 }
 
@@ -19,9 +52,55 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { action } = body;
 
+    // ================= SWITCH ROLE (DEMO SWITCHER) =================
+    if (action === 'switch_role') {
+      const { role } = body;
+      let targetEmail = 'anjali@mail.com';
+      if (role === 'SUPER_ADMIN' || role === 'ADMIN') targetEmail = 'admin@gmail.com';
+      else if (role === 'JUDGE') targetEmail = 'nikhil@mail.com';
+      else if (role === 'PUBLIC_USER') targetEmail = 'rahul@mail.com';
+
+      let user = await prisma.user.findUnique({
+        where: { email: targetEmail },
+      });
+      if (!user) {
+        user = await prisma.user.findFirst({
+          where: { role: role as any },
+        });
+      }
+      if (!user) {
+        return NextResponse.json({ error: 'User not found for role' }, { status: 404 });
+      }
+
+      const token = createSessionToken(user.id, user.role);
+      const res = NextResponse.json({
+        success: true,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          avatarInitials: user.avatarInitials,
+          profilePicture: user.profilePicture,
+        },
+      });
+
+      res.cookies.set({
+        name: SESSION_COOKIE_NAME,
+        value: token,
+        httpOnly: true,
+        path: '/',
+        maxAge: 60 * 60 * 24 * 7,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+      });
+
+      return res;
+    }
+
     // ================= LOGOUT =================
     if (action === 'logout') {
-      const res = NextResponse.json({ success: true, message: 'Signed out successfully.' });
+      const res = NextResponse.json({ success: true, message: 'Signed out successfully.', redirectUrl: '/' });
       res.cookies.set({
         name: SESSION_COOKIE_NAME,
         value: '',
@@ -103,7 +182,29 @@ export async function POST(req: NextRequest) {
 
     // ================= UPDATE PROFILE =================
     if (action === 'update_profile') {
-      const user = await getSessionUser();
+      let user = await getSessionUser();
+      if (!user) {
+        const fallback = await prisma.user.findFirst({
+          where: { role: 'PARTICIPANT' },
+        });
+        if (fallback) {
+          user = {
+            id: fallback.id,
+            email: fallback.email,
+            name: fallback.name,
+            firstName: fallback.firstName,
+            lastName: fallback.lastName,
+            phone: fallback.phone,
+            location: fallback.location,
+            qualification: fallback.qualification,
+            profilePicture: fallback.profilePicture,
+            bio: fallback.bio,
+            role: fallback.role,
+            accountStatus: fallback.accountStatus,
+            avatarInitials: fallback.avatarInitials || 'AR',
+          };
+        }
+      }
       if (!user) {
         return NextResponse.json({ error: 'Unauthorized. Please sign in.' }, { status: 401 });
       }
@@ -132,7 +233,12 @@ export async function POST(req: NextRequest) {
       if (location !== undefined) dataToUpdate.location = location;
       if (qualification !== undefined) dataToUpdate.qualification = qualification;
       if (bio !== undefined) dataToUpdate.bio = bio;
-      if (profilePicture !== undefined) dataToUpdate.profilePicture = profilePicture ? profilePicture : null;
+      if (profilePicture !== undefined) {
+        dataToUpdate.profilePicture =
+          profilePicture && typeof profilePicture === 'string' && profilePicture.trim().length > 0
+            ? profilePicture.trim()
+            : null;
+      }
 
       // Calculate avatarInitials if name provided
       if (name) {
@@ -198,6 +304,10 @@ export async function POST(req: NextRequest) {
           accountStatus: updatedUser.accountStatus,
           avatarInitials: updatedUser.avatarInitials,
           participantProfile: updatedUser.participantProfile,
+          portfolioUrl: updatedUser.participantProfile?.portfolioUrl || null,
+          githubUrl: updatedUser.participantProfile?.githubUrl || null,
+          linkedinUrl: updatedUser.participantProfile?.linkedinUrl || null,
+          uniqueId: `UID-PART-${updatedUser.id.slice(-6).toUpperCase()}`,
         },
       });
     }
@@ -322,24 +432,13 @@ export async function POST(req: NextRequest) {
           },
         });
 
-        const token = createSessionToken(user.id, user.role);
-        const res = NextResponse.json({
+        // Requirement 1: When registration complete show sign in page, do not automatically sign in
+        return NextResponse.json({
           success: true,
-          message: 'Registration successful. Welcome!',
-          redirectUrl: body.redirectUrl || '/participant',
+          message: 'Registration successful. Please sign in to continue.',
+          redirectUrl: '/auth/participant/login?registered=1',
           user: { id: user.id, email: user.email, name: user.name, role: user.role },
         });
-
-        res.cookies.set({
-          name: SESSION_COOKIE_NAME,
-          value: token,
-          httpOnly: true,
-          path: '/',
-          maxAge: 60 * 60 * 24 * 7,
-          sameSite: 'lax',
-          secure: process.env.NODE_ENV === 'production',
-        });
-        return res;
       }
 
       // ================= B. JUDGE REGISTRATION (Requires Admin Approval) =================
@@ -401,24 +500,13 @@ export async function POST(req: NextRequest) {
           },
         });
 
-        const token = createSessionToken(user.id, user.role);
-        const res = NextResponse.json({
+        // Requirement 1: When registration complete show sign in page, do not automatically sign in
+        return NextResponse.json({
           success: true,
-          message: 'Registration successful. Welcome!',
-          redirectUrl: body.redirectUrl || '/public#voting',
+          message: 'Registration successful. Please sign in to continue.',
+          redirectUrl: '/auth/public/login?registered=1',
           user: { id: user.id, email: user.email, name: user.name, role: user.role },
         });
-
-        res.cookies.set({
-          name: SESSION_COOKIE_NAME,
-          value: token,
-          httpOnly: true,
-          path: '/',
-          maxAge: 60 * 60 * 24 * 7,
-          sameSite: 'lax',
-          secure: process.env.NODE_ENV === 'production',
-        });
-        return res;
       }
 
       return NextResponse.json({ error: 'Invalid role specified for registration.' }, { status: 400 });

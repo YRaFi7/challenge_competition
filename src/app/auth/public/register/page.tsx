@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 function PublicRegisterInner() {
@@ -74,7 +75,7 @@ function PublicRegisterInner() {
           setGeneralError(data.error || 'Failed to create voter account.');
         }
       } else {
-        router.push(data.redirectUrl || redirectTarget || '/public#voting');
+        router.push(data.redirectUrl || '/auth/public/login?registered=1');
       }
     } catch {
       setGeneralError('An unexpected error occurred. Please try again.');
@@ -418,13 +419,13 @@ function PublicRegisterInner() {
 
         <div className="auth-footer">
           Already have a voter account?{' '}
-          <a href={`/auth/public/login?redirect=${encodeURIComponent(redirectTarget)}`}>
+          <Link href={`/auth/public/login?redirect=${encodeURIComponent(redirectTarget)}`}>
             Sign in to Vote
-          </a>
+          </Link>
           <div style={{ marginTop: '10px' }}>
-            <a href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
-              ← Return to Portal Selection
-            </a>
+            <Link href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
+              ← Return to Home
+            </Link>
           </div>
         </div>
       </div>

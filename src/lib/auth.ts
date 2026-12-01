@@ -28,6 +28,11 @@ export interface SessionUser {
   role: string;
   accountStatus: string;
   avatarInitials: string;
+  participantProfile?: any;
+  portfolioUrl?: string | null;
+  githubUrl?: string | null;
+  linkedinUrl?: string | null;
+  uniqueId?: string | null;
 }
 
 // Generate signed token: base64(payload).signature
@@ -70,7 +75,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     const tokenData = decodeAndVerifyToken(token);
     if (!tokenData) return null;
 
-    // Fetch user directly from PostgreSQL to ensure up-to-date role and status
+    // Fetch user directly to ensure up-to-date role and status
     const user = await prisma.user.findUnique({
       where: { id: tokenData.userId },
       select: {

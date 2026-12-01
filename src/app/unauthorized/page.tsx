@@ -21,12 +21,17 @@ function UnauthorizedContent() {
   }, []);
 
   const handleLogout = async () => {
-    await fetch('/api/auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'logout' }),
-    });
-    router.push('/');
+    try {
+      await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'logout' }),
+      });
+      router.push('/');
+      router.refresh();
+    } catch {
+      router.push('/');
+    }
   };
 
   const getAuthorizedPortalPath = () => {

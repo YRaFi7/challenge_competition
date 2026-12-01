@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 export default function PublicWebsitePage() {
+  const router = useRouter();
   const [activeHash, setActiveHash] = useState('home');
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -17,7 +19,7 @@ export default function PublicWebsitePage() {
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDuration, setSelectedDuration] = useState('All');
-  const [selectedStatus, setSelectedStatus] = useState('Any status');
+  const [selectedStatus, setSelectedStatus] = useState('All');
   const [selectedParticipation, setSelectedParticipation] = useState('Any participation');
 
   // Selected Challenge for Public Exploration (No registration)
@@ -25,6 +27,7 @@ export default function PublicWebsitePage() {
 
   // Hackathons filter state (All, Online, Upcoming, Live, Completed)
   const [selectedHackathonFilter, setSelectedHackathonFilter] = useState('All');
+  const [selectedHackathonForDetails, setSelectedHackathonForDetails] = useState<any>(null);
 
   // Public Voting 6-step workflow state:
   // 1: Pick a category, 2: Browse nominees, 3: View the work, 4: Vote, 5: Verify, 6: Confirmed
@@ -38,8 +41,45 @@ export default function PublicWebsitePage() {
   const [votingEmailError, setVotingEmailError] = useState('');
   const [currentUser, setCurrentUser] = useState<{ id: string; email: string; name: string; role: string } | null>(null);
   const [userVotes, setUserVotes] = useState<Array<{ id: string; categoryId: string | null; nominationId: string }>>([]);
-  const [otpCode, setOtpCode] = useState(['4', '8', '2', '1', '0', '7']);
+  const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
+
+  // Requirement 4, 5, 6: Voting Confirmation & Already Voted States
+  const [elaboratedNomineeModal, setElaboratedNomineeModal] = useState<any | null>(null);
+  const [voteConfirmModalOpen, setVoteConfirmModalOpen] = useState(false);
+  const [nomineeToVote, setNomineeToVote] = useState<any | null>(null);
+  const [alreadyVotedModalOpen, setAlreadyVotedModalOpen] = useState(false);
+  const [alreadyVotedCategoryName, setAlreadyVotedCategoryName] = useState('');
+  const [votingToast, setVotingToast] = useState('');
+
+  // Requirement: Complaints and Finalists/Winners showcase
+  const [allWinnersData, setAllWinnersData] = useState<any[]>([]);
+  const [publicWinnersTab, setPublicWinnersTab] = useState<'All' | 'Individual' | 'Group'>('All');
+  const [publicWinnersStatus, setPublicWinnersStatus] = useState<'All' | 'Winners' | 'Finalists'>('All');
+  const [publicComplaints, setPublicComplaints] = useState<any[]>([]);
+  const [complaintEmail, setComplaintEmail] = useState('');
+  const [complaintName, setComplaintName] = useState('');
+  const [complaintCategory, setComplaintCategory] = useState('Evaluation & Public Voting');
+  const [complaintTarget, setComplaintTarget] = useState('');
+  const [complaintDetails, setComplaintDetails] = useState('');
+  const [complaintSubmitting, setComplaintSubmitting] = useState(false);
+  const [complaintSuccessMsg, setComplaintSuccessMsg] = useState('');
+
+  // Requirement 6 & 7: Sign out button for Public -> redirects to welcome page guest page ('/')
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'logout' }),
+      });
+      setCurrentUser(null);
+      router.push('/');
+      router.refresh();
+    } catch {
+      router.push('/');
+    }
+  };
 
   // How it works scroll-stacking card animation (exact physics & logic from https://uiux-hackathon.tutedude.com/)
   const [activeProcessStep, setActiveProcessStep] = useState(0);
@@ -174,31 +214,7 @@ export default function PublicWebsitePage() {
     const targetY = scrollTop + rect.top - stackTop;
     window.scrollTo({ top: targetY, behavior: 'smooth' });
   };
-  const [selectedNominee, setSelectedNominee] = useState<any>({
-    id: 'nom-checkout',
-    name: 'Meera N.',
-    title: 'Checkout, simplified',
-    category: 'People’s Choice · UI',
-    categoryId: 'cat-pc-ui',
-    description: 'A three-step checkout for a regional e-commerce brand. Redesign cut form fields by half and added clear error recovery.',
-    demoUrl: 'https://figma.com/proto/checkout-simplified',
-    githubUrl: 'https://github.com/example/checkout-redesign',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    files: [
-      { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
-      { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
-      { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
-    ],
-    screenshots: [
-      { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
-      { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
-      { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
-    ],
-    score: 96,
-    rank: 1,
-    coverClass: 'c3',
-    challengeTitle: 'E-Commerce UX Redesign',
-  });
+  const [selectedNominee, setSelectedNominee] = useState<any>(null);
   const [votingLoading, setVotingLoading] = useState(false);
 
   // Sync hash routing
@@ -215,38 +231,84 @@ export default function PublicWebsitePage() {
 
   // Fetch live database records
   useEffect(() => {
-    fetch('/api/challenges')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.challenges) setChallenges(data.challenges);
-      })
-      .catch(() => {});
-
-    fetch('/api/hackathons')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.hackathons) setHackathons(data.hackathons);
-      })
-      .catch(() => {});
-
-    fetch('/api/voting')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.categories && data.categories.length > 0) {
-          setVotingCategories(data.categories);
-          const defaultCat = data.categories.find((c: any) => c.nominations?.length > 0) || data.categories[0];
-          if (defaultCat) {
-            setSelectedVotingCategoryId(defaultCat.id);
+    const fetchPublicData = () => {
+      fetch('/api/challenges')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.challenges) {
+            const valid = data.challenges.filter((c: any) => c.status !== 'ARCHIVED' && c.isPublished !== false);
+            setChallenges(valid);
+            setSelectedChallenge((prev: any) => {
+              if (!prev) return prev;
+              const updated = valid.find((c: any) => c.id === prev.id || (prev.code && c.code === prev.code));
+              if (updated) {
+                return { ...prev, ...updated };
+              }
+              return prev;
+            });
           }
-        }
-        if (data.winners) setWinners(data.winners);
-        if (data.currentUser) {
-          setCurrentUser(data.currentUser);
-          setVoterEmail(data.currentUser.email);
-        }
-        if (data.userVotes) setUserVotes(data.userVotes);
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+
+      fetch('/api/hackathons')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.hackathons) {
+            const valid = data.hackathons.filter((h: any) => h.status !== 'ARCHIVED' && h.isPublished !== false);
+            setHackathons(valid);
+            setSelectedChallenge((prev: any) => {
+              if (!prev) return prev;
+              const updated = valid.find((h: any) => h.id === prev.id || (prev.code && h.code === prev.code));
+              if (updated) {
+                return { ...prev, ...updated };
+              }
+              return prev;
+            });
+          }
+        })
+        .catch(() => {});
+
+      fetch('/api/voting')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.categories && data.categories.length > 0) {
+            setVotingCategories(data.categories);
+            setSelectedVotingCategoryId((prevId) => {
+              const existingCat = data.categories.find((c: any) => c.id === prevId);
+              if (existingCat && existingCat.nominations?.length > 0) return prevId;
+              const defaultCat = data.categories.find((c: any) => c.nominations?.length > 0) || data.categories[0];
+              return defaultCat ? defaultCat.id : prevId;
+            });
+          }
+          if (data.winners) setWinners(data.winners);
+          if (data.currentUser) {
+            setCurrentUser(data.currentUser);
+            setVoterEmail(data.currentUser.email);
+            setComplaintEmail(data.currentUser.email);
+            setComplaintName(data.currentUser.name);
+          }
+          if (data.userVotes) setUserVotes(data.userVotes);
+        })
+        .catch(() => {});
+
+      fetch('/api/winners')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.all) setAllWinnersData(data.all);
+        })
+        .catch(() => {});
+
+      fetch('/api/complaints')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.complaints) setPublicComplaints(data.complaints);
+        })
+        .catch(() => {});
+    };
+
+    fetchPublicData();
+    const interval = setInterval(fetchPublicData, 5000);
+    return () => clearInterval(interval);
   }, []);
 
   const navigateTo = (hash: string) => {
@@ -255,8 +317,78 @@ export default function PublicWebsitePage() {
     setDrawerOpen(false);
   };
 
+  const handlePublicSubmitComplaint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!complaintDetails.trim()) {
+      alert('Please describe your complaint or inquiry in detail.');
+      return;
+    }
+    const targetEmail = complaintEmail || currentUser?.email;
+    if (!targetEmail || !targetEmail.includes('@')) {
+      alert('Please enter a valid email address so we can reply and notify you.');
+      return;
+    }
+
+    setComplaintSubmitting(true);
+    setComplaintSuccessMsg('');
+    try {
+      const res = await fetch('/api/complaints', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          category: complaintCategory,
+          target: complaintTarget.trim() || 'Public Feedback',
+          details: complaintDetails.trim(),
+          email: targetEmail.trim(),
+          name: complaintName.trim() || currentUser?.name || 'Public User',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.complaint) {
+        setComplaintSuccessMsg('Complaint submitted successfully. Platform administrators have received your report.');
+        setComplaintDetails('');
+        setComplaintTarget('');
+        // Fetch refreshed list
+        fetch(`/api/complaints?email=${encodeURIComponent(targetEmail.trim())}`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.complaints) setPublicComplaints(d.complaints);
+          });
+      } else {
+        alert(data.error || 'Failed to submit complaint.');
+      }
+    } catch {
+      alert('An error occurred while submitting complaint.');
+    } finally {
+      setComplaintSubmitting(false);
+    }
+  };
+
+  const refreshPublicVotingState = () => {
+    fetch('/api/voting')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.categories && data.categories.length > 0) setVotingCategories(data.categories);
+        if (data.winners) setWinners(data.winners);
+        if (data.userVotes) setUserVotes(data.userVotes);
+      })
+      .catch(() => {});
+    fetch('/api/winners')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.all) setAllWinnersData(data.all);
+      })
+      .catch(() => {});
+  };
+
   const handleSendCode = async () => {
     setVotingEmailError('');
+    const targetNom = nomineeToVote || selectedNominee;
+    if (!targetNom?.id) {
+      setVotingEmailError('No finalist selected. Please choose a finalist and try again.');
+      return;
+    }
     if (!voterEmail || !voterEmail.includes('@')) {
       setVotingEmailError('Please enter a valid email address.');
       return;
@@ -269,8 +401,8 @@ export default function PublicWebsitePage() {
         body: JSON.stringify({
           action: 'send_code',
           email: voterEmail,
-          nominationId: selectedNominee.id,
-          categoryId: selectedNominee.categoryId || selectedVotingCategoryId || 'cat-pc-ui',
+          nominationId: targetNom.id,
+          categoryId: targetNom.categoryId || selectedVotingCategoryId,
         }),
       });
       const data = await res.json();
@@ -294,6 +426,11 @@ export default function PublicWebsitePage() {
   };
 
   const handleVerifyVote = async () => {
+    const targetNom = nomineeToVote || selectedNominee;
+    if (!targetNom?.id) {
+      setVoteStep('s4');
+      return;
+    }
     setVotingLoading(true);
     try {
       const fullCode = otpCode.join('');
@@ -304,19 +441,24 @@ export default function PublicWebsitePage() {
           action: 'verify_and_vote',
           email: voterEmail,
           code: fullCode,
-          nominationId: selectedNominee.id,
-          categoryId: selectedNominee.categoryId || selectedVotingCategoryId || 'cat-pc-ui',
+          nominationId: targetNom.id,
+          categoryId: targetNom.categoryId || selectedVotingCategoryId,
         }),
       });
       const data = await res.json();
       if (data.success) {
-        setVoteStep('s3');
-        setVotingActiveStep(6); // Step 6: Confirmed
+        setVotingModalOpen(false);
+        const recordedNom = targetNom?.name || 'your chosen finalist';
+        setVotingToast(`Your vote for ${recordedNom} has been recorded!`);
+        setTimeout(() => setVotingToast(''), 5000);
         if (data.vote) {
           setUserVotes((prev) => [...prev, data.vote]);
         }
+        refreshPublicVotingState();
       } else if (data.alreadyVoted) {
-        setVoteStep('s5');
+        setVotingModalOpen(false);
+        setAlreadyVotedCategoryName(targetNom?.category || 'this category');
+        setAlreadyVotedModalOpen(true);
       } else {
         setVoteStep('s4');
       }
@@ -327,24 +469,69 @@ export default function PublicWebsitePage() {
     }
   };
 
-  const openVoteModal = (nominee?: any) => {
-    if (nominee) setSelectedNominee(nominee);
-    setVotingEmailError('');
-    setVotingActiveStep((prev) => Math.max(prev, 4)); // Step 4: Vote
+  const handleInitiateVote = (nom: any, catId?: string, catName?: string) => {
     if (!currentUser) {
       setVoteStep('s0');
-    } else {
-      const targetCatId = nominee?.categoryId || selectedVotingCategoryId || 'cat-pc-ui';
-      const hasVoted = userVotes.some(
-        (v) => (targetCatId && v.categoryId === targetCatId) || v.nominationId === nominee?.id
-      );
-      if (hasVoted) {
-        setVoteStep('s5');
-      } else {
-        setVoteStep('s1');
-      }
+      setVotingModalOpen(true);
+      return;
     }
-    setVotingModalOpen(true);
+    const targetCatId = catId || nom?.categoryId || selectedVotingCategoryId;
+    const hasVotedInTargetCat = userVotes.some(
+      (v) => (targetCatId && v.categoryId === targetCatId) || v.nominationId === nom.id
+    );
+    if (hasVotedInTargetCat) {
+      setAlreadyVotedCategoryName(catName || nom?.category || 'this category');
+      setAlreadyVotedModalOpen(true);
+      return;
+    }
+    const resolvedTarget = {
+      ...nom,
+      categoryId: targetCatId,
+      category: catName || nom?.category,
+    };
+    setSelectedNominee(resolvedTarget);
+    setNomineeToVote(resolvedTarget);
+    setVoteConfirmModalOpen(true);
+  };
+
+  const handleConfirmVote = async () => {
+    if (!nomineeToVote?.id) return;
+    setVotingLoading(true);
+    try {
+      const targetCatId = nomineeToVote.categoryId || selectedVotingCategoryId;
+      const res = await fetch('/api/voting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'cast_vote',
+          email: currentUser?.email || voterEmail,
+          nominationId: nomineeToVote.id,
+          categoryId: targetCatId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.vote) {
+        setUserVotes((prev) => [...prev, data.vote]);
+        setVoteConfirmModalOpen(false);
+        setVotingToast(`Your vote for ${nomineeToVote.name} has been recorded!`);
+        setTimeout(() => setVotingToast(''), 5000);
+        refreshPublicVotingState();
+      } else if (data.alreadyVoted) {
+        setVoteConfirmModalOpen(false);
+        setAlreadyVotedCategoryName(nomineeToVote.category || 'this category');
+        setAlreadyVotedModalOpen(true);
+      } else {
+        alert(data.error || 'Failed to submit vote.');
+      }
+    } catch {
+      alert('An error occurred while submitting your vote.');
+    } finally {
+      setVotingLoading(false);
+    }
+  };
+
+  const openVoteModal = (nominee?: any) => {
+    if (nominee) handleInitiateVote(nominee);
   };
 
   return (
@@ -698,6 +885,14 @@ export default function PublicWebsitePage() {
             rgba(255, 255, 255, 0.05) 0 1px,
             transparent 1px 22px
           );
+        }
+
+        .public-wrap .cov.has-custom-img::after {
+          display: none;
+        }
+        .public-wrap .cov.has-custom-img {
+          background: #08120c;
+          background-image: none;
         }
 
         .public-wrap .c2 {
@@ -1770,49 +1965,78 @@ export default function PublicWebsitePage() {
             <a className="logo" onClick={() => navigateTo('home')}>
               <i>P</i>Portfolio Builders
             </a>
-            <button
-              className="ib"
-              id="sb"
-              aria-label="Search"
-              onClick={() => setSearchOpen(!searchOpen)}
-            >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
+
+            {/* Requirement 2, 6, 7: Right controls moved to right side max with Sign out button */}
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button
+                className="ib"
+                id="sb"
+                aria-label="Search"
+                onClick={() => setSearchOpen(!searchOpen)}
               >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M21 21l-4.3-4.3" />
-              </svg>
-            </button>
-            <a className="btn gh s" href="/auth/public/login">
-              Voter Sign In
-            </a>
-            <a className="btn s" href="/auth/participant/register">
-              Join as Participant
-            </a>
-            <button
-              className="ib"
-              id="mb"
-              aria-label="Menu"
-              onClick={() => setDrawerOpen(true)}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.3-4.3" />
+                </svg>
+              </button>
+              <Link className="btn s" href="/auth/participant/register">
+                Join as Participant
+              </Link>
+              <button
+                className="btn gh s"
+                onClick={handleSignOut}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  borderColor: 'rgba(255, 255, 255, 0.2)',
+                  fontSize: '13px',
+                  padding: '7px 14px',
+                  cursor: 'pointer',
+                }}
+                title="Sign out / Return to Guest Home"
               >
-                <path d="M3 6h18M3 12h18M3 18h18" />
-              </svg>
-            </button>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+                </svg>
+                Sign out
+              </button>
+              <button
+                className="ib"
+                id="mb"
+                aria-label="Menu"
+                onClick={() => setDrawerOpen(true)}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                >
+                  <path d="M3 6h18M3 12h18M3 18h18" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           {/* Main Navigation */}
@@ -1827,6 +2051,7 @@ export default function PublicWebsitePage() {
               ['Award Gallery', 'gallery'],
               ['Leaderboard', 'leaderboard'],
               ['Participant Showcase', 'showcase'],
+              ['Complaints', 'complaints'],
               ['About', 'about'],
             ].map(([label, hash]) => (
               <a
@@ -1841,13 +2066,186 @@ export default function PublicWebsitePage() {
         </div>
 
         {/* Global Search Bar */}
-        <div className={`sr ${searchOpen ? 'o' : ''}`}>
-          <input
-            placeholder="Search challenges, nominees, winners and participants"
-            aria-label="Search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+        <div className={`sr ${searchOpen ? 'o' : ''}`} style={{ position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input
+              placeholder="Search challenges, nominees, winners and participants"
+              aria-label="Search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  navigateTo('explore');
+                }
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="btn gh s"
+                onClick={() => setSearchQuery('')}
+                style={{ padding: '6px 12px', fontSize: '13px' }}
+                title="Clear search"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {/* Live Search Results Dropdown */}
+          {searchQuery.trim().length > 0 && (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const matchedCh = challenges.filter((c: any) =>
+              (c.title && c.title.toLowerCase().includes(q)) ||
+              (c.categoryName && c.categoryName.toLowerCase().includes(q)) ||
+              (c.code && c.code.toLowerCase().includes(q)) ||
+              (c.description && c.description.toLowerCase().includes(q))
+            ).slice(0, 4);
+
+            const matchedHk = hackathons.filter((h: any) =>
+              (h.title && h.title.toLowerCase().includes(q)) ||
+              (h.categoryName && h.categoryName.toLowerCase().includes(q)) ||
+              (h.code && h.code.toLowerCase().includes(q))
+            ).slice(0, 3);
+
+            const matchedWinners = allWinnersData.filter((w: any) =>
+              (w.title && w.title.toLowerCase().includes(q)) ||
+              (w.contender?.name && w.contender.name.toLowerCase().includes(q)) ||
+              (w.challengeTitle && w.challengeTitle.toLowerCase().includes(q)) ||
+              (w.category && w.category.toLowerCase().includes(q))
+            ).slice(0, 3);
+
+            const totalMatches = matchedCh.length + matchedHk.length + matchedWinners.length;
+
+            return (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: '24px',
+                  right: '24px',
+                  marginTop: '8px',
+                  background: '#0c1511',
+                  border: '1px solid rgba(52, 245, 197, 0.25)',
+                  borderRadius: '12px',
+                  boxShadow: '0 12px 36px rgba(0,0,0,0.7)',
+                  zIndex: 2000,
+                  maxHeight: '400px',
+                  overflowY: 'auto',
+                  padding: '8px 0',
+                }}
+              >
+                {totalMatches === 0 ? (
+                  <div style={{ padding: '16px', textAlign: 'center', color: 'var(--mut)', fontSize: '13px' }}>
+                    No matches found for &ldquo;{searchQuery}&rdquo;
+                  </div>
+                ) : (
+                  <>
+                    {matchedCh.length > 0 && (
+                      <div style={{ padding: '4px 0' }}>
+                        <div style={{ padding: '4px 14px', fontSize: '11px', fontWeight: 700, color: '#34f5c5', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Challenges ({matchedCh.length})
+                        </div>
+                        {matchedCh.map((c: any) => (
+                          <div
+                            key={c.id}
+                            onClick={() => {
+                              setSelectedChallenge(c);
+                              navigateTo('challenge');
+                              setSearchOpen(false);
+                            }}
+                            style={{
+                              padding: '8px 14px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              borderBottom: '1px solid rgba(255,255,255,0.04)',
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(52, 245, 197, 0.08)')}
+                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 600 }}>{c.title}</div>
+                              <div style={{ fontSize: '11px', color: 'var(--mut)' }}>{c.code} · {c.categoryName}</div>
+                            </div>
+                            <span className="btn gh s" style={{ fontSize: '11px', padding: '2px 8px' }}>View</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {matchedHk.length > 0 && (
+                      <div style={{ padding: '4px 0' }}>
+                        <div style={{ padding: '4px 14px', fontSize: '11px', fontWeight: 700, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Hackathons ({matchedHk.length})
+                        </div>
+                        {matchedHk.map((h: any) => (
+                          <div
+                            key={h.id}
+                            onClick={() => {
+                              setSelectedHackathonForDetails(h);
+                              setActiveHash('hackathon-detail');
+                              setSearchOpen(false);
+                            }}
+                            style={{
+                              padding: '8px 14px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              borderBottom: '1px solid rgba(255,255,255,0.04)',
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(245, 158, 11, 0.08)')}
+                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 600 }}>{h.title}</div>
+                              <div style={{ fontSize: '11px', color: 'var(--mut)' }}>{h.code} · {h.prizePool}</div>
+                            </div>
+                            <span className="btn gh s" style={{ fontSize: '11px', padding: '2px 8px' }}>View</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {matchedWinners.length > 0 && (
+                      <div style={{ padding: '4px 0' }}>
+                        <div style={{ padding: '4px 14px', fontSize: '11px', fontWeight: 700, color: '#ffd700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Winners &amp; Finalists ({matchedWinners.length})
+                        </div>
+                        {matchedWinners.map((w: any) => (
+                          <div
+                            key={w.id}
+                            onClick={() => {
+                              navigateTo('winners');
+                              setSearchOpen(false);
+                            }}
+                            style={{
+                              padding: '8px 14px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              borderBottom: '1px solid rgba(255,255,255,0.04)',
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 215, 0, 0.08)')}
+                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 600 }}>{w.contender?.name || w.title}</div>
+                              <div style={{ fontSize: '11px', color: 'var(--mut)' }}>{w.placement || w.status} · {w.challengeTitle}</div>
+                            </div>
+                            <span className="btn gh s" style={{ fontSize: '11px', padding: '2px 8px' }}>View</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </header>
 
@@ -1871,15 +2269,46 @@ export default function PublicWebsitePage() {
           ['Award Gallery', 'gallery'],
           ['Leaderboard', 'leaderboard'],
           ['Participant Showcase', 'showcase'],
+          ['Complaints', 'complaints'],
           ['About', 'about'],
         ].map(([label, hash]) => (
           <a key={hash} onClick={() => navigateTo(hash)}>
             {label}
           </a>
         ))}
-        <a href="/participant" style={{ color: 'var(--sg)', marginTop: '16px' }}>
+        <Link href="/participant" style={{ color: 'var(--sg)', marginTop: '16px' }}>
           Sign in to Participant Portal →
-        </a>
+        </Link>
+        <button
+          className="btn gh s"
+          onClick={() => {
+            setDrawerOpen(false);
+            handleSignOut();
+          }}
+          style={{
+            width: '100%',
+            justifyContent: 'center',
+            marginTop: '14px',
+            borderColor: 'rgba(255, 255, 255, 0.2)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+          </svg>
+          Sign out
+        </button>
       </div>
 
       <main>
@@ -1906,51 +2335,78 @@ export default function PublicWebsitePage() {
                   </div>
                 </div>
 
-                <aside className="gl live">
-                  <span className="st live">Live now</span>
-                  <span className="dur" style={{ marginLeft: '8px' }}>
-                    Hourly challenge
-                  </span>
-                  <p className="t">02h 35m</p>
-                  <p className="mut">remaining · Speed UI: Mobile Checkout</p>
-                  <div className="kv" style={{ marginTop: '16px' }}>
-                    <span>Submission</span>Today, 5:00 PM
-                  </div>
-                  <div className="kv">
-                    <span>Participation</span>Individual
-                  </div>
-                  <div className="kv" style={{ border: 0 }}>
-                    <span>Prize</span>₹5,000
-                  </div>
-                  <a
-                    className="btn gh"
-                    onClick={() => navigateTo('challenge')}
-                    style={{ marginTop: '14px', width: '100%', justifyContent: 'center' }}
-                  >
-                    View challenge
-                  </a>
-                </aside>
+                {challenges.length > 0 ? (
+                  <aside className="gl live">
+                    <span className="st live">{challenges[0].status || 'Live'}</span>
+                    <span className="dur" style={{ marginLeft: '8px' }}>
+                      {challenges[0].durationDisplay || challenges[0].durationType || 'Challenge'}
+                    </span>
+                    <p className="t" style={{ fontSize: '24px' }}>{challenges[0].title}</p>
+                    <p className="mut">{challenges[0].participationType || 'Individual or team'} · {challenges[0].prizePool}</p>
+                    <div className="kv" style={{ marginTop: '16px' }}>
+                      <span>Category</span>{challenges[0].categoryName || 'Design'}
+                    </div>
+                    <div className="kv">
+                      <span>Fee</span>₹{challenges[0].registrationFee ?? 0}
+                    </div>
+                    <div className="kv" style={{ border: 0 }}>
+                      <span>Prize</span>{challenges[0].prizePool || '₹50,000'}
+                    </div>
+                    <a
+                      className="btn gh"
+                      onClick={() => {
+                        setSelectedChallenge(challenges[0]);
+                        navigateTo('challenge');
+                      }}
+                      style={{ marginTop: '14px', width: '100%', justifyContent: 'center', cursor: 'pointer' }}
+                    >
+                      View challenge
+                    </a>
+                  </aside>
+                ) : (
+                  <aside className="gl">
+                    <span className="st up">Platform Active</span>
+                    <span className="dur" style={{ marginLeft: '8px' }}>
+                      Welcome
+                    </span>
+                    <p className="t" style={{ fontSize: '22px' }}>Ready for Challenges</p>
+                    <p className="mut">Admin can publish live challenges, hackathons, and awards from the admin portal.</p>
+                    <div className="kv" style={{ marginTop: '16px' }}>
+                      <span>Competitions</span>{challenges.length}
+                    </div>
+                    <div className="kv">
+                      <span>Evaluations</span>Independent Jury
+                    </div>
+                    <div className="kv" style={{ border: 0 }}>
+                      <span>Awards</span>Officially Recognized
+                    </div>
+                    <a
+                      className="btn gh"
+                      onClick={() => navigateTo('explore')}
+                      style={{ marginTop: '14px', width: '100%', justifyContent: 'center', cursor: 'pointer' }}
+                    >
+                      Explore challenges
+                    </a>
+                  </aside>
+                )}
               </div>
             </div>
 
             <div className="w">
               <div className="stat">
                 <div>
-                  <b>128</b>Competitions published
+                  <b>{challenges.length}</b>Competitions published
                 </div>
                 <div>
-                  <b>18,400</b>Participants
+                  <b>0</b>Participants
                 </div>
                 <div>
-                  <b>64</b>Awards published
+                  <b>0</b>Awards published
                 </div>
                 <div>
-                  <b>310</b>Recognised winners
+                  <b>{allWinnersData.length}</b>Recognised winners
                 </div>
               </div>
-              <p className="mut" style={{ fontSize: '12px', marginTop: '8px' }}>
-                Illustrative sample values backed by PostgreSQL.
-              </p>
             </div>
 
             <div className="sec" style={{ marginTop: '60px' }}>
@@ -1962,56 +2418,32 @@ export default function PublicWebsitePage() {
                   </div>
                   <a onClick={() => navigateTo('explore')}>All live challenges →</a>
                 </div>
-                <ul className="ls">
-                  <li>
-                    <div>
-                      <a onClick={() => navigateTo('challenge')}>
-                        <b style={{ fontWeight: 500 }}>Speed UI: Mobile Checkout</b>
-                      </a>
-                      <small style={{ display: 'block', color: 'var(--mut)' }}>
-                        Hourly challenge · Individual
-                      </small>
-                    </div>
-                    <span className="st live" style={{ marginLeft: 'auto' }}>
-                      Live
-                    </span>
-                    <span className="r" style={{ minWidth: '120px' }}>
-                      Ends in 02h 35m
-                    </span>
-                  </li>
-                  <li>
-                    <div>
-                      <a onClick={() => navigateTo('challenge')}>
-                        <b style={{ fontWeight: 500 }}>Daily Brief: Grocery App Onboarding</b>
-                      </a>
-                      <small style={{ display: 'block', color: 'var(--mut)' }}>
-                        Daily challenge · Team of 2–4
-                      </small>
-                    </div>
-                    <span className="st live" style={{ marginLeft: 'auto' }}>
-                      Live
-                    </span>
-                    <span className="r" style={{ minWidth: '120px' }}>
-                      Submission closes tonight
-                    </span>
-                  </li>
-                  <li>
-                    <div>
-                      <a onClick={() => navigateTo('challenge')}>
-                        <b style={{ fontWeight: 500 }}>Weekly UI: Travel Dashboard</b>
-                      </a>
-                      <small style={{ display: 'block', color: 'var(--mut)' }}>
-                        Weekly challenge · Individual
-                      </small>
-                    </div>
-                    <span className="st live" style={{ marginLeft: 'auto' }}>
-                      Live
-                    </span>
-                    <span className="r" style={{ minWidth: '120px' }}>
-                      Ends in 3 days
-                    </span>
-                  </li>
-                </ul>
+                {challenges.length > 0 ? (
+                  <ul className="ls">
+                    {challenges.slice(0, 3).map((ch) => (
+                      <li key={ch.id}>
+                        <div>
+                          <a onClick={() => { setSelectedChallenge(ch); navigateTo('challenge'); }}>
+                            <b style={{ fontWeight: 500 }}>{ch.title}</b>
+                          </a>
+                          <small style={{ display: 'block', color: 'var(--mut)' }}>
+                            {ch.durationDisplay || ch.durationType} · {ch.participationType}
+                          </small>
+                        </div>
+                        <span className="st live" style={{ marginLeft: 'auto' }}>
+                          {ch.status}
+                        </span>
+                        <span className="r" style={{ minWidth: '120px' }}>
+                          {ch.prizePool}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div style={{ padding: '24px 0', color: 'var(--mut)', fontSize: '14px' }}>
+                    No live challenges happening currently. Check back soon!
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2024,47 +2456,48 @@ export default function PublicWebsitePage() {
                   </div>
                   <a onClick={() => navigateTo('explore')}>Explore all →</a>
                 </div>
-                <div className="fg">
-                  <div className="cov big">
-                    <div>
-                      <span className="dur">Yearly challenge</span>
-                      <span className="st g" style={{ marginLeft: '8px' }}>
-                        Registration open
-                      </span>
-                      <h2 style={{ margin: '10px 0 6px' }}>The Redesign Prize 2026</h2>
-                      <p className="mut">Registration closes in 12 days · Prize pool ₹2,00,000</p>
-                      <a
-                        className="btn"
-                        onClick={() => navigateTo('challenge')}
-                        style={{ marginTop: '16px' }}
-                      >
-                        View challenge
-                      </a>
+                {challenges.length > 0 ? (() => {
+                  const featured = challenges[0];
+                  return (
+                  <div className="fg">
+                    <div
+                      className={`cov big ${featured.coverImage ? 'has-custom-img' : ''}`}
+                      style={
+                        featured.coverImage
+                          ? {
+                              backgroundImage: `linear-gradient(rgba(0,0,0,0.28), rgba(0,0,0,0.86)), url("${featured.coverImage}")`,
+                              backgroundSize: 'cover',
+                              backgroundPosition: 'center',
+                            }
+                          : undefined
+                      }
+                    >
+                      <div>
+                        <span className="dur">{featured.durationDisplay || 'Challenge'}</span>
+                        <span className="st g" style={{ marginLeft: '8px' }}>
+                          {featured.status}
+                        </span>
+                        <h2 style={{ margin: '10px 0 6px' }}>{featured.title}</h2>
+                        <p className="mut">Prize pool {featured.prizePool} · Fee ₹{featured.registrationFee}</p>
+                        <a
+                          className="btn"
+                          onClick={() => {
+                            setSelectedChallenge(featured);
+                            navigateTo('challenge');
+                          }}
+                          style={{ marginTop: '16px', cursor: 'pointer' }}
+                        >
+                          View challenge
+                        </a>
+                      </div>
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gap: '26px' }}>
-                    <div>
-                      <div className="cov c3" style={{ height: '150px' }}></div>
-                      <p className="dur" style={{ marginTop: '12px' }}>
-                        Monthly challenge
-                      </p>
-                      <h3>December Case Study</h3>
-                      <p className="mut" style={{ fontSize: '14px' }}>
-                        Registration opens 25 Nov · Team of 2–4
-                      </p>
-                    </div>
-                    <div>
-                      <div className="cov c2" style={{ height: '150px' }}></div>
-                      <p className="dur" style={{ marginTop: '12px' }}>
-                        Daily challenge
-                      </p>
-                      <h3>Fintech Onboarding UX</h3>
-                      <p className="mut" style={{ fontSize: '14px' }}>
-                        Registration closes in 2 days
-                      </p>
-                    </div>
+                  );
+                })() : (
+                  <div style={{ padding: '30px 0', color: 'var(--mut)', fontSize: '14px' }}>
+                    No featured challenges selected yet.
                   </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -2073,94 +2506,62 @@ export default function PublicWebsitePage() {
                 <div>
                   <p className="lbl">Upcoming competitions</p>
                   <h2 style={{ marginBottom: '20px' }}>On the calendar</h2>
-                  <ul className="ls">
-                    <li>
-                      <div>
-                        <a onClick={() => navigateTo('challenge')}>
-                          <b style={{ fontWeight: 500 }}>Fintech Onboarding UX</b>
-                        </a>
-                        <small style={{ display: 'block', color: 'var(--mut)' }}>
-                          Starts 22 Nov · Daily
-                        </small>
-                      </div>
-                      <span className="st g" style={{ marginLeft: 'auto' }}>
-                        Registration open
-                      </span>
-                      <span className="r" style={{ minWidth: '120px' }}>
-                        Closes in 2 days
-                      </span>
-                    </li>
-                    <li>
-                      <div>
-                        <a onClick={() => navigateTo('challenge')}>
-                          <b style={{ fontWeight: 500 }}>December Case Study</b>
-                        </a>
-                        <small style={{ display: 'block', color: 'var(--mut)' }}>
-                          Starts 1 Dec · Monthly
-                        </small>
-                      </div>
-                      <span className="st up" style={{ marginLeft: 'auto' }}>
-                        Upcoming
-                      </span>
-                      <span className="r" style={{ minWidth: '120px' }}>
-                        Opens 25 Nov
-                      </span>
-                    </li>
-                    <li>
-                      <div>
-                        <a onClick={() => navigateTo('voting')}>
-                          <b style={{ fontWeight: 500 }}>Annual Awards 2026 voting</b>
-                        </a>
-                        <small style={{ display: 'block', color: 'var(--mut)' }}>
-                          Opens 1 Dec
-                        </small>
-                      </div>
-                      <span className="st up" style={{ marginLeft: 'auto' }}>
-                        Upcoming
-                      </span>
-                      <span className="r" style={{ minWidth: '120px' }}>
-                        Public voting
-                      </span>
-                    </li>
-                  </ul>
+                  {challenges.length > 0 ? (
+                    <ul className="ls">
+                      {challenges.map((ch) => (
+                        <li key={ch.id}>
+                          <div>
+                            <a onClick={() => { setSelectedChallenge(ch); navigateTo('challenge'); }}>
+                              <b style={{ fontWeight: 500 }}>{ch.title}</b>
+                            </a>
+                            <small style={{ display: 'block', color: 'var(--mut)' }}>
+                              {ch.durationDisplay || ch.durationType}
+                            </small>
+                          </div>
+                          <span className="st g" style={{ marginLeft: 'auto' }}>
+                            {ch.status}
+                          </span>
+                          <span className="r" style={{ minWidth: '120px' }}>
+                            Fee: ₹{ch.registrationFee}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div style={{ padding: '20px 0', color: 'var(--mut)', fontSize: '14px' }}>
+                      No competitions on the calendar yet.
+                    </div>
+                  )}
                 </div>
                 <div>
                   <p className="lbl">Featured hackathons</p>
                   <h2 style={{ marginBottom: '20px' }}>Build together</h2>
-                  <ul className="ls">
-                    <li>
-                      <div>
-                        <a onClick={() => navigateTo('hackathons')}>
-                          <b style={{ fontWeight: 500 }}>Kerala Product Hackathon</b>
-                        </a>
-                        <small style={{ display: 'block', color: 'var(--mut)' }}>
-                          14–16 Dec · Kochi
-                        </small>
-                      </div>
-                      <span className="st up" style={{ marginLeft: 'auto' }}>
-                        100% Online
-                      </span>
-                      <span className="r" style={{ minWidth: '120px' }}>
-                        Registration open
-                      </span>
-                    </li>
-                    <li>
-                      <div>
-                        <a onClick={() => navigateTo('hackathons')}>
-                          <b style={{ fontWeight: 500 }}>Open Web Sprint</b>
-                        </a>
-                        <small style={{ display: 'block', color: 'var(--mut)' }}>
-                          20–21 Dec · Online
-                        </small>
-                      </div>
-                      <span className="st up" style={{ marginLeft: 'auto' }}>
-                        Online
-                      </span>
-                      <span className="r" style={{ minWidth: '120px' }}>
-                        Registration open
-                      </span>
-                    </li>
-                  </ul>
+                  {hackathons.length > 0 ? (
+                    <ul className="ls">
+                      {hackathons.map((hk) => (
+                        <li key={hk.id}>
+                          <div>
+                            <a onClick={() => navigateTo('hackathons')}>
+                              <b style={{ fontWeight: 500 }}>{hk.title}</b>
+                            </a>
+                            <small style={{ display: 'block', color: 'var(--mut)' }}>
+                              {hk.format} · {hk.venue || 'Online'}
+                            </small>
+                          </div>
+                          <span className="st up" style={{ marginLeft: 'auto' }}>
+                            {hk.status}
+                          </span>
+                          <span className="r" style={{ minWidth: '120px' }}>
+                            {hk.prizePool}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div style={{ padding: '20px 0', color: 'var(--mut)', fontSize: '14px' }}>
+                      No hackathons scheduled yet.
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2207,50 +2608,46 @@ export default function PublicWebsitePage() {
                   </div>
                   <a onClick={() => navigateTo('winners')}>View winners →</a>
                 </div>
-                <div className="win">
-                  <div>
-                    <div className="cov" style={{ height: '210px', marginBottom: '12px' }}></div>
-                    <p className="lbl">Best UX Design · Checkout Redesign</p>
-                    <h3 style={{ margin: '4px 0' }}>Checkout, simplified</h3>
-                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
-                      <span className="av" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                        MN
-                      </span>
-                      <span>Meera N.</span>
-                    </div>
-                    <a className="btn gh s" onClick={() => navigateTo('showcase')}>
-                      View portfolio
-                    </a>
+                {allWinnersData.length > 0 ? (
+                  <div className="win">
+                    {allWinnersData.slice(0, 3).map((w: any, idx: number) => {
+                      const thumbUrl =
+                        w.coverUrl ||
+                        w.thumbnail ||
+                        challenges.find((c: any) => c.id === w.challengeId || c.code === w.challengeCode || c.title === w.challengeTitle)?.coverImage ||
+                        hackathons.find((h: any) => h.id === w.hackathonId || h.code === w.challengeCode || h.title === w.challengeTitle)?.coverImage ||
+                        null;
+                      return (
+                        <div key={w.id || idx}>
+                          <div
+                            className={`cov ${thumbUrl ? 'has-custom-img' : (idx === 1 ? 'c2' : idx === 2 ? 'c3' : '')}`}
+                            style={{ height: '210px', marginBottom: '12px', overflow: 'hidden' }}
+                          >
+                            {thumbUrl && (
+                              <img
+                                src={thumbUrl}
+                                alt={w.title || w.challengeTitle || 'Winner'}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                              />
+                            )}
+                          </div>
+                          <p className="lbl">{w.category} · {w.status}</p>
+                          <h3 style={{ margin: '4px 0' }}>{w.title}</h3>
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
+                            <span style={{ fontWeight: 600 }}>{w.contender?.name}</span>
+                          </div>
+                          <a className="btn gh s" onClick={() => navigateTo('winners')}>
+                            View details
+                          </a>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div>
-                    <div className="cov c2" style={{ height: '210px', marginBottom: '12px' }}></div>
-                    <p className="lbl">Best App Redesign · Weekly UI</p>
-                    <h3 style={{ margin: '4px 0' }}>Wayfinder</h3>
-                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
-                      <span className="av" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                        TP
-                      </span>
-                      <span>Team Parallel</span>
-                    </div>
-                    <a className="btn gh s" onClick={() => navigateTo('showcase')}>
-                      View portfolio
-                    </a>
+                ) : (
+                  <div style={{ padding: '30px 0', color: 'var(--mut)', fontSize: '14px' }}>
+                    No winners published yet. Official competition winners will be announced here once evaluations are completed.
                   </div>
-                  <div>
-                    <div className="cov c3" style={{ height: '210px', marginBottom: '12px' }}></div>
-                    <p className="lbl">Best Website Redesign · Redesign Prize 2025</p>
-                    <h3 style={{ margin: '4px 0' }}>Munnar Stays</h3>
-                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
-                      <span className="av" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                        AK
-                      </span>
-                      <span>Arun K.</span>
-                    </div>
-                    <a className="btn gh s" onClick={() => navigateTo('showcase')}>
-                      View portfolio
-                    </a>
-                  </div>
-                </div>
+                )}
               </div>
             </div>
           </section>
@@ -2271,21 +2668,36 @@ export default function PublicWebsitePage() {
               <div className="bar2">
                 <input
                   className="in"
-                  style={{ width: '300px' }}
+                  style={{ width: '100%', maxWidth: '420px' }}
                   placeholder="Search challenges"
                   aria-label="Search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
-                <select className="in" aria-label="Sort">
-                  <option>Sort: Closing soon</option>
-                  <option>Newest</option>
-                  <option>Prize</option>
-                </select>
               </div>
 
+              {/* Status Filter Chips (Requirement 1.1 & 3.1) */}
               <div className="chips">
-                {['All', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'UI Design', 'UX Design'].map((d) => (
+                {['All', 'Live', 'Upcoming', 'Closing Soon', 'Completed'].map((s) => (
+                  <button
+                    key={s}
+                    aria-pressed={selectedStatus === s}
+                    onClick={() => setSelectedStatus(s)}
+                    style={{
+                      cursor: 'pointer',
+                      ...(selectedStatus === s
+                        ? { background: 'rgba(52, 245, 197, 0.18)', borderColor: '#34f5c5', color: '#34f5c5', fontWeight: 700 }
+                        : {}),
+                    }}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+
+              {/* Duration Filter Chips (Requirement 1) */}
+              <div className="chips">
+                {['All', 'Hourly', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'UI Design', 'UX Design'].map((d) => (
                   <button
                     key={d}
                     aria-pressed={selectedDuration === d}
@@ -2297,23 +2709,18 @@ export default function PublicWebsitePage() {
               </div>
 
               <div className="chips">
-                {['Any status', 'Upcoming', 'Registration open', 'Live', 'Closing soon', 'Completed'].map((s) => (
-                  <button
-                    key={s}
-                    aria-pressed={selectedStatus === s}
-                    onClick={() => setSelectedStatus(s)}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-
-              <div className="chips">
                 {['Any participation', 'Individual', 'Team'].map((p) => (
                   <button
                     key={p}
                     aria-pressed={selectedParticipation === p}
+                    className={selectedParticipation === p ? 'active' : ''}
                     onClick={() => setSelectedParticipation(p)}
+                    style={{
+                      cursor: 'pointer',
+                      ...(selectedParticipation === p
+                        ? { background: 'rgba(52, 245, 197, 0.18)', borderColor: '#34f5c5', color: '#34f5c5', fontWeight: 700 }
+                        : {}),
+                    }}
                   >
                     {p}
                   </button>
@@ -2324,59 +2731,134 @@ export default function PublicWebsitePage() {
                 {challenges.length > 0 ? (
                   challenges
                     .filter((c) => {
-                      if (searchQuery && !c.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-                      if (selectedDuration !== 'All' && c.categoryName && !c.categoryName.toLowerCase().includes(selectedDuration.toLowerCase()) && c.durationType !== selectedDuration.toUpperCase()) return false;
+                      if (c.status === 'ARCHIVED' || c.isPublished === false) return false;
+                      if (searchQuery) {
+                        const sq = searchQuery.toLowerCase();
+                        const titleMatch = (c.title || '').toLowerCase().includes(sq);
+                        const codeMatch = (c.code || '').toLowerCase().includes(sq);
+                        const catMatch = (c.categoryName || '').toLowerCase().includes(sq);
+                        if (!titleMatch && !codeMatch && !catMatch) return false;
+                      }
+
+                      const now = new Date();
+                      const deadline = c.challengeEnd || c.submissionDeadline;
+                      const isExpired = (deadline && now > new Date(deadline)) || c.status === 'COMPLETED' || c.status === 'SUBMISSION_CLOSED';
+                      const isClosingSoon = !isExpired && ((deadline && new Date(deadline).getTime() - now.getTime() <= 48 * 3600000) || c.durationType === 'HOURLY' || c.isClosingSoon);
+
+                      if (selectedStatus === 'Live') {
+                        if (isExpired || (c.status !== 'LIVE' && c.status !== 'REGISTRATION_OPEN')) return false;
+                      } else if (selectedStatus === 'Upcoming') {
+                        if (isExpired || c.status !== 'UPCOMING') return false;
+                      } else if (selectedStatus === 'Closing Soon') {
+                        if (isExpired || !isClosingSoon) return false;
+                      } else if (selectedStatus === 'Completed') {
+                        if (!isExpired && c.status !== 'COMPLETED') return false;
+                      }
+
+                      if (selectedDuration !== 'All') {
+                        const durType = (c.durationType || '').toUpperCase();
+                        const durDisp = (c.durationDisplay || '').toLowerCase();
+                        const cat = (c.categoryName || '').toLowerCase();
+                        const target = selectedDuration.toLowerCase();
+                        const matchesDuration = durType === target.toUpperCase() || durDisp.includes(target) || cat.includes(target);
+                        if (!matchesDuration) return false;
+                      }
+
+                      if (selectedParticipation === 'Individual') {
+                        const pType = (c.participationType || '').toLowerCase();
+                        const isIndividual = (c.minTeamSize != null && c.minTeamSize <= 1) || pType.includes('solo') || pType.includes('individual');
+                        if (!isIndividual) return false;
+                      } else if (selectedParticipation === 'Team') {
+                        const pType = (c.participationType || '').toLowerCase();
+                        const isTeam = (c.maxTeamSize != null && c.maxTeamSize > 1) || pType.includes('team') || pType.includes('group') || pType.includes('2–4') || pType.includes('2-4');
+                        if (!isTeam) return false;
+                      }
                       return true;
                     })
-                    .map((c, i) => (
-                      <div key={c.id} className="lst">
-                        <div className={`cov ${i % 3 === 1 ? 'c2' : i % 3 === 2 ? 'c3' : ''}`}></div>
-                        <div>
-                          <span className="dur">{c.durationDisplay || 'Daily challenge'}</span>
-                          <span className="st live" style={{ marginLeft: '8px' }}>
-                            {c.status.replace(/_/g, ' ')}
-                          </span>
-                          <h2 style={{ fontSize: '24px', marginTop: '6px' }}>{c.title}</h2>
-                          <p className="mut" style={{ margin: '2px 0 0' }}>
-                            Admin · Portfolio Builders · {c.categoryName}
-                          </p>
-                          <p>{c.description}</p>
-                          <div className="meta">
-                            <span>
-                              Participation <b>{c.participationType || 'Individual'}</b>
+                    .map((c, i) => {
+                      const now = new Date();
+                      const deadline = c.challengeEnd || c.submissionDeadline;
+                      const isExpired = (deadline && now > new Date(deadline)) || c.status === 'COMPLETED' || c.status === 'SUBMISSION_CLOSED';
+                      const isClosingSoon = !isExpired && ((deadline && new Date(deadline).getTime() - now.getTime() <= 48 * 3600000) || c.durationType === 'HOURLY' || c.isClosingSoon);
+
+                      let displayStatus = isExpired ? 'Completed' : (c.status === 'LIVE' || c.status === 'REGISTRATION_OPEN' ? 'Live' : (c.status === 'UPCOMING' ? 'Upcoming' : c.status));
+
+                      return (
+                        <div key={c.id} className="lst">
+                          <div
+                            className={`cov ${c.coverImage ? 'has-custom-img' : (i % 3 === 1 ? 'c2' : i % 3 === 2 ? 'c3' : '')}`}
+                            style={
+                              c.coverImage
+                                ? {
+                                    overflow: 'hidden',
+                                    position: 'relative',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {c.coverImage && (
+                              <img
+                                src={c.coverImage}
+                                alt={c.title}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', borderRadius: 'inherit' }}
+                              />
+                            )}
+                          </div>
+                          <div>
+                            <span className="dur">{c.durationDisplay || (c.durationType ? `${c.durationType.toLowerCase()} challenge` : 'Daily challenge')}</span>
+                            <span className={`st ${displayStatus === 'Live' ? 'live' : displayStatus === 'Upcoming' ? 'up' : displayStatus === 'Completed' ? 'mut' : 'g'}`} style={{ marginLeft: '8px' }}>
+                              {displayStatus}
                             </span>
-                            <span>
-                              Prize <b>{c.prizePool || '₹50,000'}</b>
-                            </span>
-                            <span>
-                              Fee <b>₹{c.registrationFee || 149}</b>
-                            </span>
-                            <span>
-                              Submissions <b>{c.submissions?.length || 0}</b>
-                            </span>
+                            {isClosingSoon && (
+                              <span className="st" style={{ marginLeft: '8px', background: 'rgba(255, 149, 0, 0.2)', color: '#ff9500', border: '1px solid rgba(255, 149, 0, 0.4)', fontWeight: 700 }}>
+                                ⏳ Closing soon
+                              </span>
+                            )}
+                            <h2 style={{ fontSize: '24px', marginTop: '6px' }}>{c.title}</h2>
+                            <p className="mut" style={{ margin: '2px 0 0' }}>
+                              Admin · Portfolio Builders · {c.categoryName}
+                            </p>
+                            <p>{c.description}</p>
+                            <div className="meta">
+                              <span>
+                                Participation <b>{c.participationType || 'Individual'}</b>
+                              </span>
+                              <span>
+                                Prize <b>{c.prizePool || '₹50,000'}</b>
+                              </span>
+                              <span>
+                                Fee <b>₹{c.registrationFee || 149}</b>
+                              </span>
+                              <span>
+                                Submissions <b>{c.submissions?.length || 0}</b>
+                              </span>
+                            </div>
+                          </div>
+                          <div className="r">
+                            <p className="lbl">Status</p>
+                            <b>{isExpired ? 'Closed (Deadline Exceeded)' : (isClosingSoon ? 'Closing soon' : (c.status === 'LIVE' ? 'Active Live Sprint' : 'Upcoming Registration'))}</b>
+                            <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                              <a
+                                className="btn"
+                                onClick={() => {
+                                  setSelectedChallenge(c);
+                                  navigateTo('challenge');
+                                }}
+                                style={{ padding: '8px 16px', fontSize: '13px' }}
+                              >
+                                View details
+                              </a>
+                            </div>
                           </div>
                         </div>
-                        <div className="r">
-                          <p className="lbl">Status</p>
-                          <b>{c.status === 'LIVE' ? 'Ends in 2 days' : 'Open'}</b>
-                          <a
-                            className="btn gh"
-                            onClick={() => {
-                              setSelectedChallenge(c);
-                              navigateTo('challenge');
-                            }}
-                          >
-                            View details
-                          </a>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                 ) : (
-                  <div className="stt" style={{ marginTop: '20px' }}>
-                    <div>
-                      <h3>Loading challenges...</h3>
-                      <div className="sk"></div>
-                    </div>
+                  <div style={{ padding: '60px 24px', textAlign: 'center', background: 'var(--p)', borderRadius: '16px', border: '1px solid var(--ln)', marginTop: '20px' }}>
+                    <h3 style={{ marginBottom: '8px' }}>No Challenges Published Yet</h3>
+                    <p className="mut" style={{ fontSize: '14px', maxWidth: '480px', margin: '0 auto' }}>
+                      There are currently no active or upcoming challenges published by the administration. Please check back soon.
+                    </p>
                   </div>
                 )}
               </div>
@@ -2387,18 +2869,50 @@ export default function PublicWebsitePage() {
 
         {/* ================= SECTION 3: CHALLENGE DETAILS ================= */}
         {activeHash === 'challenge' && (() => {
-          const activeChallenge = selectedChallenge || (challenges.length > 0 ? challenges[0] : null) || {
-            title: 'Fintech Onboarding UX',
-            durationDisplay: 'Daily · 24 hours',
-            durationType: 'Daily',
-            status: 'LIVE',
-            categoryName: 'UX Design',
-            participationType: 'Individual or Team (2–4)',
-            prizePool: '₹50,000',
-            registrationFee: 149,
-            overview: 'New users abandon savings apps during sign-up. Redesign the first-time flow so someone can open an account and set a first goal in under three minutes.',
-            objectives: 'Reduce steps and cognitive load.\nExplain trust and security clearly.\nPrototype the complete happy path.',
-            eligibility: 'Open to students and professionals in India.\nIndividual or team. Team size: minimum 2, maximum 4.\nOriginal work only. One submission, before the deadline.',
+          const rawActive = selectedChallenge || (challenges.length > 0 ? challenges[0] : null);
+
+          if (!rawActive) {
+            return (
+              <section id="challenge">
+                <div className="w" style={{ paddingTop: '44px' }}>
+                  <a className="mut" onClick={() => navigateTo('explore')} style={{ cursor: 'pointer' }}>
+                    ← Back to challenges
+                  </a>
+                  <div style={{ padding: '80px 24px', textAlign: 'center', background: 'var(--p)', borderRadius: '16px', border: '1px solid var(--ln)', marginTop: '24px' }}>
+                    <h3 style={{ marginBottom: '8px' }}>No Challenge Selected</h3>
+                    <p className="mut" style={{ fontSize: '14px', maxWidth: '480px', margin: '0 auto 20px' }}>
+                      There are currently no active challenges published by the administration.
+                    </p>
+                    <button className="btn pr" onClick={() => navigateTo('explore')}>
+                      Explore Challenges
+                    </button>
+                  </div>
+                </div>
+                <div style={{ height: '70px' }}></div>
+              </section>
+            );
+          }
+
+          const activeChallenge = {
+            ...rawActive,
+            title: rawActive.title || 'Challenge Details',
+            durationDisplay: rawActive.durationDisplay || rawActive.durationType || 'Daily',
+            status: rawActive.status || 'LIVE',
+            categoryName: rawActive.categoryName || 'Design',
+            participationType: rawActive.participationType || 'Individual or Team',
+            prizePool: rawActive.prizePool || '₹0',
+            registrationFee: rawActive.registrationFee ?? 0,
+            overview: rawActive.overview || rawActive.description || 'No overview provided.',
+            objectives: (Array.isArray(rawActive.objectives) && rawActive.objectives.length > 0)
+              ? rawActive.objectives
+              : typeof rawActive.objectives === 'string' && rawActive.objectives.trim()
+              ? rawActive.objectives.split('\n').filter(Boolean)
+              : ['See project overview and guidelines for details.'],
+            eligibility: (Array.isArray(rawActive.eligibility) && rawActive.eligibility.length > 0)
+              ? rawActive.eligibility
+              : typeof rawActive.eligibility === 'string' && rawActive.eligibility.trim()
+              ? rawActive.eligibility.split('\n').filter(Boolean)
+              : ['Open to all eligible participants.'],
           };
 
           return (
@@ -2407,7 +2921,19 @@ export default function PublicWebsitePage() {
                 <a className="mut" onClick={() => navigateTo('explore')} style={{ cursor: 'pointer' }}>
                   ← Back to challenges
                 </a>
-                <div className="cov ban" style={{ marginTop: '18px' }}>
+                <div
+                  className={`cov ban ${activeChallenge.coverImage ? 'has-custom-img' : ''}`}
+                  style={{
+                    marginTop: '18px',
+                    ...(activeChallenge.coverImage
+                      ? {
+                          backgroundImage: `linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.8)), url("${activeChallenge.coverImage}")`,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                        }
+                      : {}),
+                  }}
+                >
                   <div>
                     <span className="dur">{activeChallenge.durationDisplay || activeChallenge.durationType || 'Daily challenge'}</span>
                     <span className="st g" style={{ marginLeft: '8px' }}>
@@ -2438,7 +2964,7 @@ export default function PublicWebsitePage() {
                     <small>Prize pool</small>{activeChallenge.prizePool || '₹50,000'}
                   </div>
                   <div>
-                    <small>Submission deadline</small>{activeChallenge.submissionDeadline ? new Date(activeChallenge.submissionDeadline).toLocaleDateString() : 'Closing soon'}
+                    <small>Submission deadline</small>{activeChallenge.submissionDeadline && !isNaN(new Date(activeChallenge.submissionDeadline).getTime()) ? new Date(activeChallenge.submissionDeadline).toLocaleDateString() : 'Closing soon'}
                   </div>
                 </div>
 
@@ -2453,25 +2979,39 @@ export default function PublicWebsitePage() {
                     <article>
                       <h3>Objectives</h3>
                       <ul>
-                        {(activeChallenge.objectives ? activeChallenge.objectives.split('\n').filter(Boolean) : [
-                          'Reduce steps and cognitive load.',
-                          'Explain trust and security clearly.',
-                          'Prototype the complete happy path.',
-                        ]).map((obj: string, i: number) => (
-                          <li key={i}>{obj}</li>
-                        ))}
+                        {(Array.isArray(activeChallenge.objectives)
+                          ? activeChallenge.objectives
+                          : typeof activeChallenge.objectives === 'string'
+                          ? activeChallenge.objectives.split('\n')
+                          : [
+                              'Reduce steps and cognitive load.',
+                              'Explain trust and security clearly.',
+                              'Prototype the complete happy path.',
+                            ]
+                        )
+                          .filter(Boolean)
+                          .map((obj: string, i: number) => (
+                            <li key={i}>{obj}</li>
+                          ))}
                       </ul>
                     </article>
                     <article>
                       <h3>Eligibility, participation and rules</h3>
                       <ul>
-                        {(activeChallenge.eligibility ? activeChallenge.eligibility.split('\n').filter(Boolean) : [
-                          'Open to students and professionals worldwide.',
-                          'Individual or team. Team size: minimum 2, maximum 4.',
-                          'Original work only. One submission, before the deadline.',
-                        ]).map((rule: string, i: number) => (
-                          <li key={i}>{rule}</li>
-                        ))}
+                        {(Array.isArray(activeChallenge.eligibility)
+                          ? activeChallenge.eligibility
+                          : typeof activeChallenge.eligibility === 'string'
+                          ? activeChallenge.eligibility.split('\n')
+                          : [
+                              'Open to students and professionals worldwide.',
+                              'Individual or team. Team size: minimum 2, maximum 4.',
+                              'Original work only. One submission, before the deadline.',
+                            ]
+                        )
+                          .filter(Boolean)
+                          .map((rule: string, i: number) => (
+                            <li key={i}>{rule}</li>
+                          ))}
                       </ul>
                     </article>
                     <article>
@@ -2545,15 +3085,159 @@ export default function PublicWebsitePage() {
         })()}
 
         {/* ================= SECTION 4: HACKATHONS ================= */}
+        {/* ================= SECTION: HACKATHON FULL DETAILS ================= */}
+        {activeHash === 'hackathon-detail' && (() => {
+          const rawActive = selectedHackathonForDetails || (hackathons.length > 0 ? hackathons[0] : null);
+          if (!rawActive) {
+            return (
+              <section id="hackathon-detail">
+                <div className="w" style={{ paddingTop: '60px', textAlign: 'center' }}>
+                  <p className="mut">No hackathon selected.</p>
+                  <button className="btn gh s" onClick={() => navigateTo('hackathons')} style={{ marginTop: '12px' }}>
+                    ← Back to Hackathons
+                  </button>
+                </div>
+              </section>
+            );
+          }
+
+          return (
+            <section id="hackathon-detail">
+              <div className="w" style={{ paddingTop: '44px' }}>
+                <a className="mut" onClick={() => navigateTo('hackathons')} style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  ← Back to Hackathons
+                </a>
+
+                {/* Banner Hero with Admin Cover Image */}
+                <div
+                  className={`cov ban ${rawActive.coverImage ? 'has-custom-img' : 'c4'}`}
+                  style={{
+                    marginTop: '18px',
+                    ...(rawActive.coverImage
+                      ? {
+                          backgroundImage: `linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.85)), url("${rawActive.coverImage}")`,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                        }
+                      : {}),
+                  }}
+                >
+                  <div>
+                    <span className="dur">{rawActive.format || 'Online'} {rawActive.venue ? `· ${rawActive.venue}` : ''}</span>
+                    <span className="st g" style={{ marginLeft: '8px' }}>
+                      {rawActive.status ? rawActive.status.replace(/_/g, ' ') : 'Live'}
+                    </span>
+                    <h1 style={{ marginTop: '10px', fontSize: 'clamp(30px, 4vw, 44px)' }}>
+                      {rawActive.title}
+                    </h1>
+                  </div>
+                </div>
+                <p className="mut">Published by Admin · Portfolio Builders · {rawActive.categoryName || 'Open Category'}</p>
+
+                {/* Schedule & Key Metadata Bar */}
+                <div className="sch" style={{ marginTop: '20px' }}>
+                  <div>
+                    <small>Format</small>{rawActive.format || '100% Online'}
+                  </div>
+                  <div>
+                    <small>Team Size</small><b>{rawActive.minTeamSize || 2}–{rawActive.maxTeamSize || 4} Members</b>
+                  </div>
+                  <div>
+                    <small>Status</small>
+                    <b>{rawActive.status ? rawActive.status.replace(/_/g, ' ') : 'Live'}</b>
+                  </div>
+                  <div>
+                    <small>Prize Pool</small>
+                    <b style={{ color: '#34f5c5' }}>{rawActive.prizePool || '₹1,00,000'}</b>
+                  </div>
+                  <div>
+                    <small>Event Start</small>
+                    {rawActive.eventStart ? new Date(rawActive.eventStart).toLocaleDateString() : 'Scheduled'}
+                  </div>
+                  <div>
+                    <small>Submission Deadline</small>
+                    {rawActive.eventEnd ? new Date(rawActive.eventEnd).toLocaleDateString() : 'Open'}
+                  </div>
+                </div>
+
+                {/* Full Details Content */}
+                <div className="dg" style={{ marginTop: '30px' }}>
+                  <div>
+                    <h2>About the Hackathon</h2>
+                    <p style={{ lineHeight: 1.7, fontSize: '15px', color: '#c4d6cb', marginTop: '10px' }}>
+                      {rawActive.description || 'Join elite innovators, designers, and developers to build groundbreaking solutions in this intensive hackathon event.'}
+                    </p>
+
+                    <h2 style={{ marginTop: '30px' }}>Problem Statement & Tracks</h2>
+                    <div style={{ background: 'var(--p)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '20px', marginTop: '12px' }}>
+                      <p style={{ margin: 0, lineHeight: 1.6, color: '#e6ece8' }}>
+                        {rawActive.problemStatement || 'Participants will design and build high-impact digital solutions addressing industry challenges. Deliverables include live interactive prototype, GitHub source code, and recorded video walkthrough.'}
+                      </p>
+                    </div>
+
+                    <h2 style={{ marginTop: '30px' }}>Competition Guidelines</h2>
+                    <ul className="bul" style={{ marginTop: '12px', lineHeight: 1.8 }}>
+                      <li>Teams must comprise {rawActive.minTeamSize || 2} to {rawActive.maxTeamSize || 4} registered members.</li>
+                      <li>All code and designs must be newly created during the official hackathon duration.</li>
+                      <li>Submissions require complete functional demo links, architecture overview, and presentation decks.</li>
+                      <li>Submissions are evaluated by expert judges on Visual Design, UX Architecture, Technical Feasibility, and Creativity.</li>
+                    </ul>
+                  </div>
+
+                  <aside>
+                    <div className="gl" style={{ padding: '24px', position: 'sticky', top: '100px' }}>
+                      <span className="lbl">Hackathon Overview</span>
+                      <h3 style={{ margin: '8px 0 16px', fontSize: '18px' }}>Event Summary</h3>
+                      <div className="kv">
+                        <span>Event Code</span>
+                        <b>{rawActive.code || 'HK-2026'}</b>
+                      </div>
+                      <div className="kv">
+                        <span>Category</span>
+                        {rawActive.categoryName || 'Innovation'}
+                      </div>
+                      <div className="kv">
+                        <span>Evaluation Mode</span>
+                        Rubric Jury + Public Voting
+                      </div>
+                      <div className="kv">
+                        <span>Award Podium</span>
+                        Top 3 Finalists Recognized
+                      </div>
+                      <div className="kv" style={{ border: 0 }}>
+                        <span>Registration</span>
+                        ₹{rawActive.registrationFee || 199} (via Participant Portal)
+                      </div>
+
+                      <button
+                        className="btn gh"
+                        onClick={() => navigateTo('hackathons')}
+                        style={{ width: '100%', marginTop: '18px', justifyContent: 'center' }}
+                      >
+                        ← Back to all hackathons
+                      </button>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+              <div style={{ height: '70px' }}></div>
+            </section>
+          );
+        })()}
+
         {activeHash === 'hackathons' && (() => {
           const filteredHackathons = hackathons.filter((h) => {
+            if (h.status === 'ARCHIVED' || h.isPublished === false) return false;
+            const now = new Date();
+            const deadline = h.eventEnd || h.submissionDeadline;
+            const isExpired = (deadline && now > new Date(deadline)) || h.status === 'COMPLETED' || h.status === 'SUBMISSION_CLOSED';
+
             if (selectedHackathonFilter === 'All') return true;
-            const fmt = (h.format || '').toUpperCase();
             const st = (h.status || '').toUpperCase();
-            if (selectedHackathonFilter === 'Online') return true; // All hackathons are online
-            if (selectedHackathonFilter === 'Upcoming') return st === 'UPCOMING' || st === 'REGISTRATION_OPEN';
-            if (selectedHackathonFilter === 'Live') return st === 'LIVE' || st === 'ACTIVE';
-            if (selectedHackathonFilter === 'Completed') return st === 'COMPLETED' || st === 'CLOSED' || st === 'UNDER_EVALUATION';
+            if (selectedHackathonFilter === 'Online') return (h.format || '').toUpperCase() === 'ONLINE';
+            if (selectedHackathonFilter === 'Upcoming') return (st === 'UPCOMING' || st === 'STARTING_SOON') && !isExpired;
+            if (selectedHackathonFilter === 'Live') return (st === 'LIVE' || st === 'REGISTRATION_OPEN') && !isExpired;
+            if (selectedHackathonFilter === 'Completed') return isExpired || st === 'COMPLETED';
             return true;
           });
 
@@ -2580,7 +3264,25 @@ export default function PublicWebsitePage() {
                   {filteredHackathons.length > 0 ? (
                     filteredHackathons.map((h, i) => (
                       <div key={h.id} className="lst">
-                        <div className={`cov ${i === 0 ? 'c4' : i === 1 ? 'c2' : 'c3'}`}></div>
+                        <div
+                          className={`cov ${h.coverImage ? 'has-custom-img' : (i === 0 ? 'c4' : i === 1 ? 'c2' : 'c3')}`}
+                          style={
+                            h.coverImage
+                              ? {
+                                  overflow: 'hidden',
+                                  position: 'relative',
+                                }
+                              : undefined
+                          }
+                        >
+                          {h.coverImage && (
+                            <img
+                              src={h.coverImage}
+                              alt={h.title}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', borderRadius: 'inherit' }}
+                            />
+                          )}
+                        </div>
                         <div>
                           <span className="dur">
                             {h.format} {h.venue ? `· ${h.venue}` : ''}
@@ -2608,9 +3310,22 @@ export default function PublicWebsitePage() {
                         <div className="r">
                           <p className="lbl">Status</p>
                           <b>{h.status ? h.status.replace(/_/g, ' ') : 'Scheduled'}</b>
-                          <span className="st" style={{ background: 'rgba(255, 255, 255, 0.05)', color: 'var(--sg)', border: '1px solid var(--ln)', textAlign: 'center', display: 'inline-block', padding: '6px 14px', borderRadius: '8px', fontSize: '13px' }}>
-                            Public Schedule
-                          </span>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                setSelectedHackathonForDetails(h);
+                                setActiveHash('hackathon-detail');
+                              }}
+                              style={{ padding: '7px 16px', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                            >
+                              View Details →
+                            </button>
+                            <span className="st" style={{ background: 'rgba(255, 255, 255, 0.05)', color: 'var(--sg)', border: '1px solid var(--ln)', textAlign: 'center', display: 'inline-block', padding: '4px 10px', borderRadius: '6px', fontSize: '12px' }}>
+                              Public Schedule
+                            </span>
+                          </div>
                         </div>
                       </div>
                     ))
@@ -2716,25 +3431,28 @@ export default function PublicWebsitePage() {
 
         {/* ================= SECTION 6: PUBLIC VOTING ================= */}
         {activeHash === 'voting' && (() => {
-          // Available categories (from DB or fallbacks)
+          // Available categories (from DB or fallbacks) - Exactly 4 requested categories
           const availableCategories = votingCategories.length > 0 ? votingCategories : [
             { id: 'cat-pc-ui', name: 'People’s Choice · UI' },
             { id: 'cat-best-ux', name: 'Best UX Design' },
-            { id: 'cat-web-redesign', name: 'Best Website Redesign' },
-            { id: 'cat-innovation', name: 'Innovation Award' },
+            { id: 'cat-design-excellence', name: 'Design Excellence' },
+            { id: 'cat-hackathon', name: 'Hackathon' },
           ];
 
           const currentCat = availableCategories.find((c: any) => c.id === selectedVotingCategoryId) || availableCategories[0];
           const hasVotedInCat = userVotes.some(
-            (v) => (v.categoryId && v.categoryId === currentCat.id) || (selectedNominee && v.nominationId === selectedNominee.id)
+            (v) => (v.categoryId && v.categoryId === currentCat.id)
           );
 
-          // Nominees for the selected category (Filtered to Top 3 Highest Scoring Finalists)
+          // Nominees for the selected category (Finalists designated by Admin for public voting)
           const nomineesForCat = (currentCat?.nominations && currentCat.nominations.length > 0)
-            ? currentCat.nominations.slice(0, 3).map((n: any, idx: number) => {
+            ? currentCat.nominations.map((n: any, idx: number) => {
                 const subFiles = n.submission?.files || [];
+                const thumbFile = subFiles.find((f: any) => f.fileType === 'thumbnail');
+                const thumbnailUrl = n.submission?.thumbnailUrl || thumbFile?.fileUrl || null;
                 const imgScreenshots = subFiles.filter((f: any) =>
-                  f.fileType?.startsWith('image') || (f.fileUrl && f.fileUrl.match(/\.(jpeg|jpg|gif|png|webp|svg)/i))
+                  f.fileType !== 'thumbnail' &&
+                  (f.fileType?.startsWith('image') || (f.fileUrl && f.fileUrl.match(/\.(jpeg|jpg|gif|png|webp|svg)/i)))
                 );
                 const videoFile = subFiles.find((f: any) =>
                   f.fileType?.startsWith('video') || (f.fileUrl && f.fileUrl.match(/\.(mp4|webm|mov)/i))
@@ -2743,101 +3461,40 @@ export default function PublicWebsitePage() {
                 const score = n.submission?.publishedScore || (idx === 0 ? 96 : idx === 1 ? 93 : 89);
                 const rank = n.submission?.publishedRank || idx + 1;
 
+                const isGroup = Boolean(
+                  n.isGroup ||
+                  n.submission?.teamId ||
+                  n.submission?.team ||
+                  n.nomineeName?.toLowerCase().includes('team') ||
+                  (n.submission?.challenge?.minTeamSize && n.submission.challenge.minTeamSize > 1)
+                );
+                const uniqueId = isGroup
+                  ? (n.submission?.team?.code || (n.submission?.teamId ? `UID-TM-${n.submission.teamId.slice(-5).toUpperCase()}` : `UID-TM-${n.id.slice(-5).toUpperCase()}`))
+                  : (n.submission?.user?.id ? `UID-PART-${n.submission.user.id.slice(-6).toUpperCase()}` : `UID-PART-${n.id.slice(-6).toUpperCase()}`);
+                const blindNomineeName = isGroup ? `Team #${uniqueId}` : `Participant #${uniqueId}`;
+
                 return {
                   id: n.id,
-                  name: `Contender #${idx + 1} (Anonymous Finalist)`,
+                  name: blindNomineeName,
+                  uniqueId,
+                  isGroup,
                   title: n.nomineeTitle || n.submission?.title || 'Design Work',
                   category: currentCat.name,
                   categoryId: currentCat.id,
-                  description: n.description || n.submission?.detailedWriteup || n.submission?.shortDescription || 'Selected as official Top 3 highest evaluation score finalist for public voting.',
-                  demoUrl: n.submission?.demoUrl || 'https://figma.com/proto/project-preview',
+                  description: n.description || n.submission?.detailedWriteup || n.submission?.shortDescription || 'Selected as official finalist for public voting.',
+                  demoUrl: n.submission?.demoUrl || 'https://prototype.dev/preview/project-preview',
                   githubUrl: n.submission?.githubUrl || null,
                   videoUrl: finalVideoUrl,
+                  thumbnailUrl,
                   files: subFiles,
                   screenshots: imgScreenshots,
                   score,
                   rank,
                   coverClass: idx === 0 ? 'c3' : idx === 1 ? 'c2' : 'c4',
-                  challengeTitle: n.submission?.challenge?.title || 'Design & Engineering Challenge',
+                  challengeTitle: n.submission?.challenge?.title || n.submission?.hackathon?.title || 'Design & Engineering Challenge',
                 };
               })
-            : [
-                {
-                  id: 'nom-checkout',
-                  name: 'Contender #1 (Anonymous Finalist)',
-                  title: 'Checkout, simplified',
-                  category: currentCat?.name || 'People’s Choice · UI',
-                  categoryId: currentCat?.id || 'cat-pc-ui',
-                  description: 'A three-step checkout for a regional e-commerce brand. Redesign cut form fields by half and added clear error recovery.',
-                  demoUrl: 'https://figma.com/proto/checkout-simplified',
-                  githubUrl: 'https://github.com/example/checkout-redesign',
-                  videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-                  files: [
-                    { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
-                  ],
-                  screenshots: [
-                    { id: 'f1', fileName: 'screenshot-01-checkout-flow.png', fileType: 'image/png', fileSize: '1.4 MB', fileUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f2', fileName: 'screenshot-02-payment-selection.png', fileType: 'image/png', fileSize: '1.1 MB', fileUrl: 'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f3', fileName: 'screenshot-03-order-confirmation.png', fileType: 'image/png', fileSize: '950 KB', fileUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80' },
-                  ],
-                  score: 96,
-                  rank: 1,
-                  coverClass: 'c3',
-                  challengeTitle: 'E-Commerce UX Redesign',
-                },
-                {
-                  id: 'nom-wayfinder',
-                  name: 'Contender #2 (Anonymous Finalist)',
-                  title: 'Wayfinder Travel Dashboard',
-                  category: currentCat?.name || 'People’s Choice · UI',
-                  categoryId: currentCat?.id || 'cat-pc-ui',
-                  description: 'A trip-planning dashboard with clear typography, intuitive itinerary navigation, and booking management.',
-                  demoUrl: 'https://figma.com/proto/wayfinder-dashboard',
-                  githubUrl: 'https://github.com/example/wayfinder-dashboard',
-                  videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-                  files: [
-                    { id: 'f4', fileName: 'screenshot-01-travel-dash.png', fileType: 'image/png', fileSize: '1.8 MB', fileUrl: 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f5', fileName: 'screenshot-02-itinerary.png', fileType: 'image/png', fileSize: '1.2 MB', fileUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f6', fileName: 'screenshot-03-interactive-maps.png', fileType: 'image/png', fileSize: '1.5 MB', fileUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80' },
-                  ],
-                  screenshots: [
-                    { id: 'f4', fileName: 'screenshot-01-travel-dash.png', fileType: 'image/png', fileSize: '1.8 MB', fileUrl: 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f5', fileName: 'screenshot-02-itinerary.png', fileType: 'image/png', fileSize: '1.2 MB', fileUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f6', fileName: 'screenshot-03-interactive-maps.png', fileType: 'image/png', fileSize: '1.5 MB', fileUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80' },
-                  ],
-                  score: 93,
-                  rank: 2,
-                  coverClass: 'c2',
-                  challengeTitle: 'Mobile App Redesign',
-                },
-                {
-                  id: 'nom-vitalsync',
-                  name: 'Contender #3 (Anonymous Finalist)',
-                  title: 'VitalSync Health Tracker',
-                  category: currentCat?.name || 'People’s Choice · UI',
-                  categoryId: currentCat?.id || 'cat-pc-ui',
-                  description: 'Streamlined health and tele-consultation platform with real-time biometric metrics and prescription delivery sync.',
-                  demoUrl: 'https://figma.com/proto/vitalsync-preview',
-                  githubUrl: 'https://github.com/example/vitalsync-health',
-                  videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-                  files: [
-                    { id: 'f7', fileName: 'screenshot-01-vitals-overview.png', fileType: 'image/png', fileSize: '1.3 MB', fileUrl: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f8', fileName: 'screenshot-02-telehealth.png', fileType: 'image/png', fileSize: '1.6 MB', fileUrl: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f9', fileName: 'screenshot-03-prescription.png', fileType: 'image/png', fileSize: '890 KB', fileUrl: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=1200&auto=format&fit=crop&q=80' },
-                  ],
-                  screenshots: [
-                    { id: 'f7', fileName: 'screenshot-01-vitals-overview.png', fileType: 'image/png', fileSize: '1.3 MB', fileUrl: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f8', fileName: 'screenshot-02-telehealth.png', fileType: 'image/png', fileSize: '1.6 MB', fileUrl: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=1200&auto=format&fit=crop&q=80' },
-                    { id: 'f9', fileName: 'screenshot-03-prescription.png', fileType: 'image/png', fileSize: '890 KB', fileUrl: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=1200&auto=format&fit=crop&q=80' },
-                  ],
-                  score: 89,
-                  rank: 3,
-                  coverClass: 'c4',
-                  challengeTitle: 'Fintech & Health Experience',
-                },
-              ];
+            : [];
 
           const votingSteps = [
             { step: 1, label: 'Pick a category' },
@@ -2936,106 +3593,101 @@ export default function PublicWebsitePage() {
               {/* Step 2: Browse nominees (Top 3 Finalists) */}
               <div className="sec" style={{ marginTop: '20px' }}>
                 <div className="w">
-                  {/* Top 3 Selection Rule Banner */}
-                  <div
-                    style={{
-                      background: 'linear-gradient(135deg, rgba(20, 38, 28, 0.6), rgba(10, 20, 15, 0.8))',
-                      border: '1px solid rgba(52, 245, 197, 0.3)',
-                      borderRadius: '16px',
-                      padding: '18px 22px',
-                      marginBottom: '26px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontSize: '20px' }}>🏆</span>
-                        <h3 style={{ margin: 0, fontSize: '16px', color: '#34f5c5' }}>
-                          Official Finalists: Top 3 Highest Evaluated Scores
-                        </h3>
+
+
+                  {(() => {
+                    const activeCampaign = currentCat.votingCampaigns?.[0] || null;
+                    const isVotingPeriodExpired = activeCampaign?.endDate
+                      ? (Date.now() > new Date(activeCampaign.endDate).getTime() || activeCampaign.status === 'Closed')
+                      : false;
+                    const timeRemainingMs = activeCampaign?.endDate
+                      ? Math.max(0, new Date(activeCampaign.endDate).getTime() - Date.now())
+                      : 0;
+                    const campaignHoursLeft = Math.floor(timeRemainingMs / (1000 * 60 * 60));
+                    const campaignMinsLeft = Math.floor((timeRemainingMs % (1000 * 60 * 60)) / (1000 * 60));
+
+                    return (
+                      <div className="hd" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+                        <div>
+                          <p className="lbl">{currentCat.name}</p>
+                          <h2>Step 2: Browse Top 3 Nominees ({nomineesForCat.length})</h2>
+                          {activeCampaign?.endDate && (
+                            <div style={{ marginTop: '6px', fontSize: '13px' }}>
+                              {isVotingPeriodExpired ? (
+                                <span style={{ color: '#ef4444', fontWeight: 600 }}>
+                                  ⏱️ 24-Hour Public Voting Has Ended · Voting is now closed
+                                </span>
+                              ) : (
+                                <span style={{ color: '#34f5c5', fontWeight: 600 }}>
+                                  ⏱️ 24-Hour Public Voting Live · {campaignHoursLeft}h {campaignMinsLeft}m remaining
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {hasVotedInCat && (
+                          <span className="st g" style={{ fontSize: '13px', padding: '6px 14px' }}>
+                            ✓ You voted in this category
+                          </span>
+                        )}
                       </div>
-                      <p style={{ color: 'var(--mu)', margin: '6px 0 0', fontSize: '13px', maxWidth: '75ch' }}>
-                        Prizes are strictly reserved for top contenders. Only the 3 top scores from rubric evaluations are nominated for public voting. Browse their uploaded walkthrough videos and design screenshots to select your winner.
-                      </p>
-                    </div>
-                    <span className="st g" style={{ fontSize: '12px', padding: '6px 14px' }}>
-                      Top 3 Only Policy Enforced
-                    </span>
-                  </div>
+                    );
+                  })()}
 
-                  <div className="hd">
-                    <div>
-                      <p className="lbl">{currentCat.name}</p>
-                      <h2>Step 2: Browse Top 3 Nominees ({nomineesForCat.length})</h2>
-                    </div>
-                    {hasVotedInCat && (
-                      <span className="st g" style={{ fontSize: '13px', padding: '6px 14px' }}>
-                        ✓ You voted in this category
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="nom" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
-                    {nomineesForCat.map((nom: any, idx: number) => {
+                  {nomineesForCat.length > 0 ? (
+                    <div className="nom" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '14px', alignItems: 'stretch' }}>
+                      {nomineesForCat.map((nom: any, idx: number) => {
                       const isThisNomineeVoted = userVotes.some((v) => v.nominationId === nom.id);
-                      const rankBadge = nom.rank === 1 ? '🥇 Top Score #1' : nom.rank === 2 ? '🥈 Top Score #2' : nom.rank === 3 ? '🥉 Top Score #3' : `Top Finalist #${idx + 1}`;
-                      const rankColor = nom.rank === 1 ? '#34f5c5' : 'var(--tx)';
 
                       return (
                         <div
                           key={nom.id}
+                          onClick={() => setElaboratedNomineeModal(nom)}
                           style={{
                             background: 'var(--p)',
                             border: '1px solid var(--ln)',
-                            borderRadius: '16px',
-                            padding: '16px',
+                            borderRadius: '14px',
+                            padding: '12px 14px',
                             display: 'flex',
                             flexDirection: 'column',
                             justifyContent: 'space-between',
-                            transition: 'transform 0.2s, border-color 0.2s',
+                            transition: 'all 0.2s ease',
+                            cursor: 'pointer',
+                          }}
+                          onMouseEnter={(e) => {
+                            (e.currentTarget as HTMLElement).style.borderColor = '#34f5c5';
+                            (e.currentTarget as HTMLElement).style.transform = 'translateY(-2px)';
+                          }}
+                          onMouseLeave={(e) => {
+                            (e.currentTarget as HTMLElement).style.borderColor = 'var(--ln)';
+                            (e.currentTarget as HTMLElement).style.transform = 'none';
                           }}
                         >
                           <div>
-                            {/* Rank and Score Header */}
+                            {/* Anonymous Contender Header */}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                              <span style={{ fontWeight: 700, fontSize: '13px', color: rankColor }}>
-                                {rankBadge}
-                              </span>
-                              <span
-                                style={{
-                                  background: 'rgba(52, 245, 197, 0.12)',
-                                  color: '#34f5c5',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {nom.score}/100 Marks
+                              <span style={{ fontWeight: 600, fontSize: '12.5px', color: 'var(--mu)' }}>
+                                Finalist #{idx + 1}
                               </span>
                             </div>
 
-                            {/* Cover Screenshot or Gradient */}
-                            {nom.screenshots && nom.screenshots.length > 0 ? (
+                            {/* Participant's Own Thumbnail / Screenshot Preview */}
+                            {(nom.thumbnailUrl || (nom.screenshots && nom.screenshots.length > 0)) ? (
                               <div
                                 style={{
-                                  height: '200px',
-                                  borderRadius: '12px',
+                                  height: '150px',
+                                  borderRadius: '10px',
                                   overflow: 'hidden',
                                   position: 'relative',
-                                  marginBottom: '12px',
+                                  marginBottom: '10px',
                                   border: '1px solid var(--ln)',
                                   background: '#070a08',
                                 }}
                               >
                                 <img
-                                  src={nom.screenshots[0].fileUrl}
+                                  src={nom.thumbnailUrl || nom.screenshots[0].fileUrl}
                                   alt={nom.title}
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                                 />
                                 {nom.videoUrl && (
                                   <span
@@ -3057,7 +3709,7 @@ export default function PublicWebsitePage() {
                                 )}
                               </div>
                             ) : (
-                              <div className={`cov ${nom.coverClass || 'c3'}`} style={{ height: '200px', borderRadius: '12px', marginBottom: '12px' }}></div>
+                              <div className={`cov ${nom.coverClass || 'c3'}`} style={{ height: '150px', borderRadius: '10px', marginBottom: '10px' }}></div>
                             )}
 
                             {/* Deliverable Tags */}
@@ -3087,37 +3739,57 @@ export default function PublicWebsitePage() {
                           </div>
 
                           <div className="b" style={{ display: 'flex', gap: '8px', marginTop: '12px', borderTop: '1px solid var(--ln)', paddingTop: '12px' }}>
-                            <a
+                            <button
+                              type="button"
                               className="btn gh s"
-                              style={{ flex: 1, textAlign: 'center', justifyContent: 'center' }}
-                              onClick={() => {
-                                setSelectedNominee(nom);
-                                setVotingActiveStep(3); // Step 3: View the work
-                                navigateTo('nominee');
+                              style={{ flex: 1, textAlign: 'center', justifyContent: 'center', fontSize: '12px', padding: '5px 8px' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setElaboratedNomineeModal(nom);
                               }}
                             >
-                              View Media & Work
-                            </a>
-                            {isThisNomineeVoted || hasVotedInCat ? (
+                              🔍 Elaborate
+                            </button>
+                            {isThisNomineeVoted ? (
+                              <button
+                                className="btn s gh"
+                                disabled
+                                style={{
+                                  background: 'rgba(52, 245, 197, 0.15)',
+                                  borderColor: '#34f5c5',
+                                  color: '#34f5c5',
+                                  fontWeight: 700,
+                                  cursor: 'default',
+                                }}
+                              >
+                                ✓ Voted
+                              </button>
+                            ) : currentCat.votingCampaigns?.[0]?.endDate && (Date.now() > new Date(currentCat.votingCampaigns[0].endDate).getTime() || currentCat.votingCampaigns[0].status === 'Closed') ? (
+                              <button
+                                className="btn s gh"
+                                disabled
+                                style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                                title="The 24-hour voting period for these finalists has ended"
+                              >
+                                Voting Closed
+                              </button>
+                            ) : hasVotedInCat ? (
                               <button
                                 className="btn s gh"
                                 onClick={() => {
-                                  setSelectedNominee(nom);
-                                  setVoteStep('s3');
-                                  setVotingActiveStep(6);
-                                  setVotingModalOpen(true);
+                                  setAlreadyVotedCategoryName(currentCat.name);
+                                  setAlreadyVotedModalOpen(true);
                                 }}
-                                style={{ opacity: 0.9, borderColor: '#26835a', color: '#9fcbb0' }}
+                                style={{ opacity: 0.65, cursor: 'pointer' }}
+                                title="You have already cast your vote in this category"
                               >
-                                ✓ {isThisNomineeVoted ? 'Confirmed' : 'Voted'}
+                                Vote
                               </button>
                             ) : (
                               <button
                                 className="btn s"
                                 onClick={() => {
-                                  setSelectedNominee(nom);
-                                  setVotingActiveStep(4); // Step 4: Vote
-                                  openVoteModal(nom);
+                                  handleInitiateVote(nom, currentCat.id, currentCat.name);
                                 }}
                               >
                                 Vote
@@ -3128,6 +3800,157 @@ export default function PublicWebsitePage() {
                       );
                     })}
                   </div>
+
+                  ) : (
+                  <div style={{ padding: '60px 24px', textAlign: 'center', background: 'var(--p)', borderRadius: '16px', border: '1px solid var(--ln)' }}>
+                    <h3 style={{ marginBottom: '8px' }}>No Nominees Published for Voting Yet</h3>
+                    <p className="mut" style={{ fontSize: '14px', maxWidth: '480px', margin: '0 auto' }}>
+                      Finalists will appear here once the admin publishes evaluations for this category.
+                    </p>
+                  </div>
+                )}
+
+{/* Requirement 6: Elaborated Full Details Modal */}
+                  {elaboratedNomineeModal && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 99999,
+                        background: 'rgba(5, 8, 6, 0.88)',
+                        backdropFilter: 'blur(16px)',
+                        WebkitBackdropFilter: 'blur(16px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '20px',
+                      }}
+                      onClick={() => setElaboratedNomineeModal(null)}
+                    >
+                      <div
+                        style={{
+                          background: 'rgba(12, 22, 16, 0.95)',
+                          border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                          boxShadow: '0 16px 48px rgba(0,0,0,0.7)',
+                          borderRadius: '20px',
+                          maxWidth: '750px',
+                          width: '100%',
+                          maxHeight: '90vh',
+                          overflowY: 'auto',
+                          padding: '26px 28px',
+                          position: 'relative',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {/* Modal Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
+                          <div>
+                            <span style={{ fontSize: '12px', color: '#34f5c5', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                              Finalist Details · {elaboratedNomineeModal.category}
+                            </span>
+                            <h2 style={{ margin: '4px 0 2px', fontSize: '24px', color: '#fff' }}>
+                              {elaboratedNomineeModal.title}
+                            </h2>
+                            <p style={{ margin: 0, fontSize: '13px', color: 'var(--mu)' }}>
+                              Finalist ID: <b style={{ color: 'var(--tx)' }}>{elaboratedNomineeModal.name}</b> · {elaboratedNomineeModal.challengeTitle}
+                            </p>
+                          </div>
+                          <button
+                            className="btn s"
+                            onClick={() => setElaboratedNomineeModal(null)}
+                            style={{ padding: '6px 12px', fontSize: '13px', borderRadius: '8px' }}
+                          >
+                            ✕ Close
+                          </button>
+                        </div>
+
+                        {/* Anonymous Voting Tag Banner */}
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap' }}>
+                          <span style={{ background: 'rgba(140, 184, 255, 0.15)', color: '#8cb8ff', padding: '3px 10px', borderRadius: '6px', fontSize: '12px' }}>
+                            🔒 100% Anonymous Public Voting
+                          </span>
+                        </div>
+
+                        {/* Thumbnail & Screenshots Gallery */}
+                        {(elaboratedNomineeModal.thumbnailUrl || (elaboratedNomineeModal.screenshots && elaboratedNomineeModal.screenshots.length > 0)) ? (() => {
+                          const galleryImages = [
+                            ...(elaboratedNomineeModal.thumbnailUrl ? [{ fileUrl: elaboratedNomineeModal.thumbnailUrl }] : []),
+                            ...(elaboratedNomineeModal.screenshots || []).filter((s: any) => s.fileUrl && s.fileUrl !== elaboratedNomineeModal.thumbnailUrl),
+                          ];
+                          return (
+                            <div style={{ marginBottom: '18px' }}>
+                              <div style={{ height: '280px', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--ln)', marginBottom: '10px', background: '#050806' }}>
+                                <img
+                                  src={galleryImages[0].fileUrl}
+                                  alt={elaboratedNomineeModal.title}
+                                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                />
+                              </div>
+                              {galleryImages.length > 1 && (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))', gap: '8px' }}>
+                                  {galleryImages.slice(1).map((s: any, sIdx: number) => (
+                                    <div key={sIdx} style={{ height: '65px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--ln)' }}>
+                                      <img src={s.fileUrl} alt="Screenshot" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })() : null}
+
+                        {/* Description & Writeup */}
+                        <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '16px', marginBottom: '18px' }}>
+                          <h4 style={{ margin: '0 0 6px', fontSize: '14px', color: '#fff' }}>Project Writeup &amp; Architecture</h4>
+                          <p style={{ margin: 0, fontSize: '13px', color: '#c4d6cb', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
+                            {elaboratedNomineeModal.description}
+                          </p>
+                        </div>
+
+                        {/* Links & Vote Actions */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderTop: '1px solid var(--ln)', paddingTop: '16px' }}>
+                          <div style={{ display: 'flex', gap: '10px' }}>
+                            {elaboratedNomineeModal.demoUrl && (
+                              <a
+                                href={elaboratedNomineeModal.demoUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn s"
+                                style={{ fontSize: '12.5px', textDecoration: 'none' }}
+                              >
+                                🌐 Open Live Prototype ↗
+                              </a>
+                            )}
+                            {elaboratedNomineeModal.githubUrl && (
+                              <a
+                                href={elaboratedNomineeModal.githubUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn s"
+                                style={{ fontSize: '12.5px', textDecoration: 'none' }}
+                              >
+                                💻 Source Code ↗
+                              </a>
+                            )}
+                          </div>
+                          <div>
+                            <button
+                              className="btn"
+                              style={{ padding: '8px 24px', fontSize: '13.5px', fontWeight: 600 }}
+                              onClick={() => {
+                                const target = elaboratedNomineeModal;
+                                setElaboratedNomineeModal(null);
+                                handleInitiateVote(target, currentCat.id, currentCat.name);
+                              }}
+                            >
+                              🗳️ Vote for this Nominee
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
 
                   <p className="mut" style={{ fontSize: '13px', marginTop: '24px' }}>
                     Ranked by verified expert evaluation scores. Vote counts stay hidden until voting closes.
@@ -3177,7 +4000,10 @@ export default function PublicWebsitePage() {
         {/* ================= SECTION 7: NOMINEE DETAIL ================= */}
         {activeHash === 'nominee' && (() => {
           const isThisNomineeVoted = userVotes.some(
-            (v) => (selectedNominee.categoryId && v.categoryId === selectedNominee.categoryId) || v.nominationId === selectedNominee.id
+            (v) => v.nominationId === selectedNominee.id
+          );
+          const hasVotedInCat = userVotes.some(
+            (v) => (selectedNominee.categoryId && v.categoryId === selectedNominee.categoryId)
           );
 
           const votingSteps = [
@@ -3233,7 +4059,7 @@ export default function PublicWebsitePage() {
 
                 <div className="dg" style={{ marginTop: '20px' }}>
                   <div>
-                    {/* Top 3 Finalist Rank & Score Badge */}
+                    {/* Anonymous Finalist Tag */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
                       <span
                         className="st g"
@@ -3246,23 +4072,10 @@ export default function PublicWebsitePage() {
                           borderColor: 'rgba(52, 245, 197, 0.25)',
                         }}
                       >
-                        {selectedNominee.rank === 1 ? '🥇 Top Score #1 Finalist' : selectedNominee.rank === 2 ? '🥈 Top Score #2 Finalist' : '🥉 Top Score #3 Finalist'}
-                      </span>
-                      <span
-                        style={{
-                          background: 'rgba(52, 245, 197, 0.15)',
-                          color: '#34f5c5',
-                          border: '1px solid rgba(52, 245, 197, 0.3)',
-                          padding: '4px 12px',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        Official Score: {selectedNominee.score || 95}/100
+                        Official Public Voting Finalist
                       </span>
                       <span style={{ color: 'var(--mu)', fontSize: '13px' }}>
-                        Selected among top 3 highest scores for public voting
+                        Anonymous community voting contender
                       </span>
                     </div>
 
@@ -3288,7 +4101,7 @@ export default function PublicWebsitePage() {
                           <video
                             controls
                             src={selectedNominee.videoUrl}
-                            poster={selectedNominee.screenshots?.[0]?.fileUrl}
+                            poster={selectedNominee.thumbnailUrl || selectedNominee.screenshots?.[0]?.fileUrl}
                             style={{ width: '100%', maxHeight: '440px', display: 'block', background: '#000' }}
                           >
                             Your browser does not support the video tag.
@@ -3297,21 +4110,24 @@ export default function PublicWebsitePage() {
                       </div>
                     ) : null}
 
-                    {/* Uploaded Screenshots Gallery */}
+                    {/* Uploaded Screenshots & Thumbnail Gallery */}
                     <div style={{ marginBottom: '28px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span style={{ fontSize: '18px' }}>📸</span>
-                          <h3 style={{ margin: 0, fontSize: '16px' }}>Uploaded Project Screenshots</h3>
+                          <h3 style={{ margin: 0, fontSize: '16px' }}>Uploaded Project Thumbnail &amp; Screenshots</h3>
                           <span className="bd" style={{ fontSize: '11px' }}>
-                            {(selectedNominee.screenshots?.length || 0)} images
+                            {((selectedNominee.thumbnailUrl ? 1 : 0) + (selectedNominee.screenshots?.length || 0))} images
                           </span>
                         </div>
                         <span style={{ color: 'var(--mu)', fontSize: '12px' }}>Click any image to zoom</span>
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '14px' }}>
-                        {(selectedNominee.screenshots && selectedNominee.screenshots.length > 0 ? selectedNominee.screenshots : (selectedNominee.files || [])).map((img: any, i: number) => (
+                        {[
+                          ...(selectedNominee.thumbnailUrl ? [{ id: 'thumb', fileUrl: selectedNominee.thumbnailUrl, fileName: 'Project Thumbnail' }] : []),
+                          ...((selectedNominee.screenshots && selectedNominee.screenshots.length > 0 ? selectedNominee.screenshots : (selectedNominee.files || [])).filter((f: any) => f.fileUrl && f.fileUrl !== selectedNominee.thumbnailUrl)),
+                        ].map((img: any, i: number) => (
                           <div
                             key={img.id || i}
                             onClick={() => setZoomedImage(img.fileUrl)}
@@ -3351,11 +4167,11 @@ export default function PublicWebsitePage() {
                     </p>
 
                     <div className="kv">
-                      <span>Nominee</span>
+                      <span>Unique ID</span>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                        <b>{selectedNominee.name || 'Contender (Anonymous Finalist)'}</b>
+                        <b style={{ color: '#34f5c5', fontFamily: 'monospace' }}>{selectedNominee.name || 'Participant #UID-PART-01'}</b>
                         <span style={{ fontSize: '11px', color: '#34f5c5', background: 'rgba(52, 245, 197, 0.1)', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(52, 245, 197, 0.25)' }}>
-                          🔒 Anonymous Voting (Identity Protected)
+                          🔒 Anonymous Blind Voting
                         </span>
                       </span>
                     </div>
@@ -3392,7 +4208,7 @@ export default function PublicWebsitePage() {
                       Closes 10 Dec, 6:00 PM
                     </p>
                     <h3 style={{ marginBottom: '12px' }}>
-                      {isThisNomineeVoted ? 'Vote Confirmed' : 'Vote for this nominee'}
+                      {isThisNomineeVoted ? '✓ You Voted for this Finalist' : 'Vote for this nominee'}
                     </h3>
                     <div style={{ background: 'var(--p2)', padding: '10px 14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--ln)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
@@ -3408,22 +4224,36 @@ export default function PublicWebsitePage() {
                     {isThisNomineeVoted ? (
                       <button
                         className="btn gh"
-                        onClick={() => {
-                          setVoteStep('s3');
-                          setVotingActiveStep(6);
-                          setVotingModalOpen(true);
+                        disabled
+                        style={{
+                          width: '100%',
+                          justifyContent: 'center',
+                          background: 'rgba(52, 245, 197, 0.15)',
+                          borderColor: '#34f5c5',
+                          color: '#34f5c5',
+                          fontWeight: 700,
+                          cursor: 'default',
                         }}
-                        style={{ width: '100%', justifyContent: 'center', borderColor: '#26835a', color: '#9fcbb0' }}
                       >
-                        ✓ Vote Confirmed
+                        ✓ Voted
+                      </button>
+                    ) : hasVotedInCat ? (
+                      <button
+                        className="btn gh"
+                        onClick={() => {
+                          setAlreadyVotedCategoryName(selectedNominee.category || 'this category');
+                          setAlreadyVotedModalOpen(true);
+                        }}
+                        style={{ width: '100%', justifyContent: 'center', opacity: 0.7 }}
+                      >
+                        Vote for this nominee
                       </button>
                     ) : (
                       <button
                         className="btn"
                         id="vb"
                         onClick={() => {
-                          setVotingActiveStep(4); // Step 4: Vote
-                          openVoteModal(selectedNominee);
+                          handleInitiateVote(selectedNominee, selectedNominee.categoryId, selectedNominee.category);
                         }}
                         style={{ width: '100%', justifyContent: 'center' }}
                       >
@@ -3499,113 +4329,675 @@ export default function PublicWebsitePage() {
           );
         })()}
 
-        {/* ================= SECTION 8: WINNERS ================= */}
+        {/* ================= SECTION 8: WINNERS & FINALISTS SHOWCASE ================= */}
         {activeHash === 'winners' && (
           <section id="winners">
             <div className="w" style={{ paddingTop: '60px' }}>
-              <p className="lbl">Winners</p>
-              <h1 style={{ fontSize: 'clamp(32px, 4.4vw, 48px)', margin: '8px 0 26px' }}>
-                Officially published results.
+              <p className="lbl">Winners &amp; Finalists</p>
+              <h1 style={{ fontSize: 'clamp(32px, 4.4vw, 48px)', margin: '8px 0 14px' }}>
+                Officially published results &amp; champions.
               </h1>
-              <div className="chips">
-                <button aria-pressed="true">2026</button>
-                <button aria-pressed="false">2025</button>
-                <button aria-pressed="false">2024</button>
-              </div>
+              <p className="mut" style={{ fontSize: '15px', maxWidth: '720px', margin: '0 0 24px 0', lineHeight: 1.5 }}>
+                Explore evaluated finalists and champions across individual and team challenges. Accessible to everyone without registration.
+              </p>
 
-              <div
-                className="cov c3"
-                style={{
-                  padding: '34px',
-                  minHeight: '260px',
-                  borderRadius: '20px',
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  margin: '20px 0 30px',
-                }}
-              >
-                <div style={{ position: 'relative', zIndex: 1 }}>
-                  <span className="dur">Winner · Best UX Design · 2026</span>
-                  <h2 style={{ margin: '8px 0 4px' }}>Meera N.</h2>
-                  <p className="mut">Checkout, simplified · E-commerce Checkout Redesign</p>
+              {/* Sub-Tabs: All, Individual, Group AND Status Filters: All Accolades, Winners Only, Finalists Only */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px' }}>
+                <div className="chips" style={{ margin: 0 }}>
+                  <button
+                    aria-pressed={publicWinnersTab === 'All'}
+                    onClick={() => setPublicWinnersTab('All')}
+                  >
+                    🏆 All Results ({allWinnersData.length})
+                  </button>
+                  <button
+                    aria-pressed={publicWinnersTab === 'Individual'}
+                    onClick={() => setPublicWinnersTab('Individual')}
+                  >
+                    👤 Individual Challenges ({allWinnersData.filter((w) => !w.isGroup).length})
+                  </button>
+                  <button
+                    aria-pressed={publicWinnersTab === 'Group'}
+                    onClick={() => setPublicWinnersTab('Group')}
+                  >
+                    👥 Group Challenges ({allWinnersData.filter((w) => w.isGroup).length})
+                  </button>
+                </div>
+
+                <div className="chips" style={{ margin: 0 }}>
+                  <button
+                    aria-pressed={publicWinnersStatus === 'All'}
+                    onClick={() => setPublicWinnersStatus('All')}
+                  >
+                    All Accolades
+                  </button>
+                  <button
+                    aria-pressed={publicWinnersStatus === 'Winners'}
+                    onClick={() => setPublicWinnersStatus('Winners')}
+                  >
+                    ★ Winners Only ({allWinnersData.filter((w) => w.status === 'Winner').length})
+                  </button>
+                  <button
+                    aria-pressed={publicWinnersStatus === 'Finalists'}
+                    onClick={() => setPublicWinnersStatus('Finalists')}
+                  >
+                    ✦ Finalists Only ({allWinnersData.filter((w) => w.status !== 'Winner').length})
+                  </button>
                 </div>
               </div>
 
-              <div className="sc">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Winner</th>
-                      <th>Award</th>
-                      <th>Competition</th>
-                      <th>Year</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <span className="av">TP</span>
-                          <div>
-                            <b>Team Parallel</b>
-                            <small>Wayfinder</small>
+              {allWinnersData.filter((w) => {
+                if (publicWinnersTab === 'Individual' && w.isGroup) return false;
+                if (publicWinnersTab === 'Group' && !w.isGroup) return false;
+                if (publicWinnersStatus === 'Winners' && w.status !== 'Winner') return false;
+                if (publicWinnersStatus === 'Finalists' && w.status === 'Winner') return false;
+                return true;
+              }).length === 0 ? (
+                <div className="sc" style={{ padding: '40px', textAlign: 'center', color: 'var(--mut)' }}>
+                  No published finalists or winners matching this filter.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '24px' }}>
+                  {allWinnersData
+                    .filter((w) => {
+                      if (publicWinnersTab === 'Individual' && w.isGroup) return false;
+                      if (publicWinnersTab === 'Group' && !w.isGroup) return false;
+                      if (publicWinnersStatus === 'Winners' && w.status !== 'Winner') return false;
+                      if (publicWinnersStatus === 'Finalists' && w.status === 'Winner') return false;
+                      return true;
+                    })
+                    .map((item) => {
+                      const isWinner = item.status === 'Winner';
+                      const winnerRankIndex = isWinner
+                        ? allWinnersData
+                            .filter((w) => w.status === 'Winner' && (!item.categoryId || w.categoryId === item.categoryId))
+                            .sort((a, b) => (b.votes || 0) - (a.votes || 0) || ((b.marks?.score ?? -1) - (a.marks?.score ?? -1)))
+                            .findIndex((w) => w.id === item.id)
+                        : -1;
+                      const podiumStr = String(item.podiumTitle || item.placement || '').toLowerCase();
+                      const winnerLabel = !isWinner
+                        ? '✦ Finalist'
+                        : winnerRankIndex === 1 || podiumStr.includes('1st runner') || podiumStr.includes('first runner') || podiumStr.includes('2nd place')
+                          ? '★ 1st Runnerup'
+                          : winnerRankIndex === 2 || podiumStr.includes('second runner') || podiumStr.includes('2nd runner') || podiumStr.includes('3rd place')
+                            ? '★ 2nd Runnerup'
+                            : winnerRankIndex > 2
+                              ? `★ #${winnerRankIndex + 1} Winner`
+                              : '★ Champion';
+                      return (
+                        <div
+                          key={item.id}
+                          className="sc"
+                          style={{
+                            padding: '28px',
+                            borderRadius: '16px',
+                            border: isWinner ? '1px solid rgba(255, 215, 0, 0.4)' : '1px solid rgba(52, 245, 197, 0.3)',
+                            background: isWinner ? 'rgba(255, 215, 0, 0.02)' : 'rgba(52, 245, 197, 0.01)',
+                          }}
+                        >
+                          {/* Header Bar */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid var(--ln)', paddingBottom: '16px', marginBottom: '18px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              <span
+                                style={{
+                                  background: isWinner ? 'linear-gradient(135deg, #ffd700, #f59e0b)' : 'linear-gradient(135deg, #34f5c5, #0284c7)',
+                                  color: '#000',
+                                  fontWeight: 700,
+                                  fontSize: '12.5px',
+                                  padding: '4px 12px',
+                                  borderRadius: '20px',
+                                }}
+                              >
+                                {winnerLabel}
+                              </span>
+                              <span
+                                style={{
+                                  background: item.isGroup ? 'rgba(147, 51, 234, 0.15)' : 'rgba(52, 245, 197, 0.12)',
+                                  color: item.isGroup ? '#c084fc' : '#34f5c5',
+                                  border: `1px solid ${item.isGroup ? 'rgba(147, 51, 234, 0.3)' : 'rgba(52, 245, 197, 0.25)'}`,
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  padding: '3px 10px',
+                                  borderRadius: '6px',
+                                }}
+                              >
+                                {item.isGroup ? '👥 Group / Team Challenge' : '👤 Individual Challenge'}
+                              </span>
+                              <span style={{ fontSize: '13px', color: 'var(--mut)' }}>
+                                Category: <strong style={{ color: 'var(--fg)' }}>{item.category}</strong>
+                              </span>
+                            </div>
+
+                            <div style={{ fontSize: '13px', color: 'var(--mut)' }}>
+                              Challenge: <strong style={{ color: 'var(--sg)' }}>{item.challengeCode}</strong> · {item.challengeTitle}
+                            </div>
+                          </div>
+
+                          {/* Content Grid */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '24px' }}>
+                            {/* Project & Contender info */}
+                            <div>
+                              <h2 style={{ fontSize: '22px', margin: '0 0 8px 0', color: 'var(--fg)' }}>
+                                {item.title}
+                              </h2>
+                              <p style={{ fontSize: '14.5px', color: 'var(--mut)', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+                                {item.project?.shortDescription}
+                              </p>
+
+                              {/* Contender details */}
+                              <div
+                                style={{
+                                  background: 'rgba(255, 255, 255, 0.03)',
+                                  border: '1px solid var(--ln)',
+                                  borderRadius: '10px',
+                                  padding: '14px',
+                                  marginBottom: '16px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                  {/* Circular profile picture */}
+                                  {(() => {
+                                    const picUrl = item.contender?.profilePicture || null;
+                                    const actualName = item.contender?.name || (item.isGroup ? 'Group Team' : 'Participant');
+                                    const initials = item.contender?.avatarInitials || actualName.slice(0, 2).toUpperCase() || 'P';
+                                    return (
+                                      <div
+                                        onClick={() => {
+                                          if (picUrl) {
+                                            setZoomedImage(picUrl);
+                                          }
+                                        }}
+                                        style={{
+                                          width: '52px',
+                                          height: '52px',
+                                          borderRadius: '50%',
+                                          overflow: 'hidden',
+                                          border: item.status === 'Winner' ? '2.5px solid #ffd700' : '2px solid rgba(52, 245, 197, 0.5)',
+                                          boxShadow: item.status === 'Winner' ? '0 0 12px rgba(255, 215, 0, 0.3)' : '0 2px 8px rgba(0,0,0,0.3)',
+                                          cursor: picUrl ? 'pointer' : 'default',
+                                          flexShrink: 0,
+                                          background: '#1a1f2c',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                        }}
+                                        title={picUrl ? "Click to enlarge profile picture" : actualName}
+                                      >
+                                        {picUrl ? (
+                                          <img
+                                            src={picUrl}
+                                            alt={actualName}
+                                            style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%', display: 'block' }}
+                                          />
+                                        ) : (
+                                          <span style={{ fontWeight: 700, fontSize: '18px', color: '#34f5c5' }}>
+                                            {initials}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
+
+                                  <div>
+                                    {/* Actual contender name */}
+                                    <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--fg)', letterSpacing: '-0.01em' }}>
+                                      {item.contender?.name || (item.isGroup ? 'Group Team' : 'Participant')}
+                                    </div>
+                                    <div style={{ fontSize: '12.5px', color: 'var(--mut)', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
+                                      <span>{item.isGroup ? 'Group Challenge Team' : 'Individual Finalist'}</span>
+                                      {item.contender?.uniqueId && (
+                                        <span style={{ fontFamily: 'monospace', opacity: 0.8, fontSize: '12px', color: 'var(--acc, #34f5c5)' }}>
+                                          • {item.contender.uniqueId}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {item.isGroup && item.contender?.teamMembers && item.contender.teamMembers.length > 0 && (
+                                  <div style={{ marginTop: '14px', borderTop: '1px solid var(--ln)', paddingTop: '12px' }}>
+                                    <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--mut)', marginBottom: '8px' }}>
+                                      Team Members ({item.contender.teamMembers.length}):
+                                    </div>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                      {item.contender.teamMembers.map((m: any, mIdx: number) => {
+                                        const memberPic = m.profilePicture || null;
+                                        const mName = m.name || `Member ${mIdx + 1}`;
+                                        const mInitials = m.avatarInitials || mName.slice(0, 2).toUpperCase() || 'TM';
+                                        return (
+                                          <div
+                                            key={mIdx}
+                                            onClick={() => {
+                                              if (memberPic) setZoomedImage(memberPic);
+                                            }}
+                                            style={{
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              gap: '8px',
+                                              background: 'rgba(255, 255, 255, 0.05)',
+                                              padding: '4px 12px',
+                                              borderRadius: '20px',
+                                              fontSize: '12px',
+                                              cursor: memberPic ? 'pointer' : 'default',
+                                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                                            }}
+                                            title={memberPic ? "Click to view photo" : mName}
+                                          >
+                                            <div
+                                              style={{
+                                                width: '26px',
+                                                height: '26px',
+                                                borderRadius: '50%',
+                                                overflow: 'hidden',
+                                                flexShrink: 0,
+                                                border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                background: '#1a1f2c',
+                                              }}
+                                            >
+                                              {memberPic ? (
+                                                <img
+                                                  src={memberPic}
+                                                  alt={mName}
+                                                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%', display: 'block' }}
+                                                />
+                                              ) : (
+                                                <span style={{ fontSize: '10px', fontWeight: 700, color: '#34f5c5' }}>
+                                                  {mInitials}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <span style={{ fontWeight: 600, color: 'var(--fg)' }}>{mName}</span>
+                                            <span style={{ fontSize: '10.5px', color: 'var(--mut)' }}>({m.role || 'Contributor'})</span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Project Links */}
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                                {item.project?.demoUrl && (
+                                  <a
+                                    href={item.project.demoUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="btn s"
+                                    style={{ textDecoration: 'none' }}
+                                  >
+                                    🔗 View Live Demo ↗
+                                  </a>
+                                )}
+                                {item.project?.githubUrl && (
+                                  <a
+                                    href={item.project.githubUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="btn gh s"
+                                    style={{ textDecoration: 'none' }}
+                                  >
+                                    💻 Code Repository ↗
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Scoring & Votes info */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                              {/* Marks from Admin */}
+                              <div
+                                style={{
+                                  background: 'rgba(52, 245, 197, 0.03)',
+                                  border: '1px solid rgba(52, 245, 197, 0.25)',
+                                  borderRadius: '10px',
+                                  padding: '16px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--sg)', textTransform: 'uppercase' }}>
+                                    ⭐ Admin &amp; Jury Score
+                                  </span>
+                                  <span style={{ fontSize: '12px', color: 'var(--mut)', fontWeight: 600 }}>
+                                    Rank #{item.marks?.rank || 1}
+                                  </span>
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '8px' }}>
+                                  <span style={{ fontSize: '32px', fontWeight: 800, color: 'var(--fg)' }}>
+                                    {item.marks?.score ?? '—'}
+                                  </span>
+                                  <span style={{ fontSize: '15px', color: 'var(--mut)', fontWeight: 600 }}>
+                                    / 100
+                                  </span>
+                                </div>
+
+                                {item.marks?.feedback && (
+                                  <div style={{ fontSize: '12.5px', color: 'rgba(255, 255, 255, 0.75)', fontStyle: 'italic', lineHeight: 1.45 }}>
+                                    &ldquo;{item.marks.feedback}&rdquo;
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Votes Received */}
+                              <div
+                                style={{
+                                  background: 'rgba(255, 215, 0, 0.03)',
+                                  border: '1px solid rgba(255, 215, 0, 0.25)',
+                                  borderRadius: '10px',
+                                  padding: '16px',
+                                }}
+                              >
+                                <div style={{ fontSize: '12px', fontWeight: 700, color: '#ffd700', textTransform: 'uppercase', marginBottom: '6px' }}>
+                                  🗳️ Community Votes
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                                  <span style={{ fontSize: '28px', fontWeight: 800, color: '#ffd700' }}>
+                                    {item.votes || 0}
+                                  </span>
+                                  <span style={{ fontSize: '13px', color: 'var(--mut)' }}>
+                                    verified public votes
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Official Cash Prize Awarded (Requirement 3.4) */}
+                              {item.cashPrize && (
+                                <div
+                                  style={{
+                                    background: 'rgba(52, 245, 197, 0.08)',
+                                    border: '1px solid rgba(52, 245, 197, 0.35)',
+                                    borderRadius: '10px',
+                                    padding: '14px 16px',
+                                  }}
+                                >
+                                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#34f5c5', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                    💰 Official Cash Prize Awarded
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                                    <span style={{ fontSize: '24px', fontWeight: 800, color: '#34f5c5' }}>
+                                      {item.cashPrize}
+                                    </span>
+                                    <span style={{ fontSize: '12.5px', color: 'var(--mut)' }}>
+                                      cash prize received
+                                    </span>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </td>
-                      <td>Best App Redesign</td>
-                      <td>Weekly UI</td>
-                      <td>2026</td>
-                      <td>
-                        <a onClick={() => navigateTo('showcase')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
-                          View project
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <span className="av">AK</span>
-                          <div>
-                            <b>Arun K.</b>
-                            <small>Munnar Stays</small>
-                          </div>
-                        </div>
-                      </td>
-                      <td>Best Website Redesign</td>
-                      <td>Redesign Prize 2025</td>
-                      <td>2025</td>
-                      <td>
-                        <a onClick={() => navigateTo('showcase')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
-                          View project
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <span className="av">SK</span>
-                          <div>
-                            <b>Sana K.</b>
-                            <small>Kerala Rail Companion</small>
-                          </div>
-                        </div>
-                      </td>
-                      <td>Innovation Award</td>
-                      <td>Civic Tech Weekend</td>
-                      <td>2025</td>
-                      <td>
-                        <a onClick={() => navigateTo('showcase')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
-                          View project
-                        </a>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p className="mut" style={{ fontSize: '13px', marginTop: '16px' }}>
-                Only officially published winners are listed.
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+            <div style={{ height: '70px' }}></div>
+          </section>
+        )}
+
+        {/* ================= SECTION 8.5: COMPLAINTS & GRIEVANCES ================= */}
+        {activeHash === 'complaints' && (
+          <section id="complaints">
+            <div className="w" style={{ paddingTop: '60px' }}>
+              <p className="lbl">Support &amp; Grievances</p>
+              <h1 style={{ fontSize: 'clamp(32px, 4.4vw, 48px)', margin: '8px 0 14px' }}>
+                Submit a complaint or inquiry.
+              </h1>
+              <p className="mut" style={{ fontSize: '15px', maxWidth: '720px', margin: '0 0 28px 0', lineHeight: 1.5 }}>
+                Have a concern regarding challenge evaluations, public voting integrity, team conduct, or platform bugs? File a complaint directly with the platform administrators.
               </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1.35fr)', gap: '30px' }}>
+                {/* Complaint Submission Form */}
+                <div className="sc" style={{ padding: '28px', borderRadius: '16px' }}>
+                  <h2 style={{ fontSize: '20px', margin: '0 0 6px 0', color: 'var(--fg)' }}>
+                    File a Complaint
+                  </h2>
+                  <p style={{ fontSize: '13px', color: 'var(--mut)', margin: '0 0 20px 0' }}>
+                    Administrators will be notified immediately to review and resolve your grievance.
+                  </p>
+
+                  {complaintSuccessMsg && (
+                    <div
+                      style={{
+                        padding: '14px',
+                        borderRadius: '8px',
+                        background: 'rgba(52, 245, 197, 0.12)',
+                        border: '1px solid #34f5c5',
+                        color: '#34f5c5',
+                        fontSize: '13.5px',
+                        marginBottom: '18px',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      ✓ {complaintSuccessMsg}
+                    </div>
+                  )}
+
+                  <form onSubmit={handlePublicSubmitComplaint}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
+                      <div>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                          Your Name *
+                        </label>
+                        <input
+                          style={{
+                            width: '100%',
+                            height: '40px',
+                            background: 'rgba(255, 255, 255, 0.05)',
+                            border: '1px solid var(--ln)',
+                            borderRadius: '8px',
+                            padding: '0 12px',
+                            color: '#fff',
+                            fontSize: '14px',
+                          }}
+                          value={complaintName}
+                          onChange={(e) => setComplaintName(e.target.value)}
+                          placeholder="e.g. Rahul S."
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                          Your Email Address *
+                        </label>
+                        <input
+                          type="email"
+                          style={{
+                            width: '100%',
+                            height: '40px',
+                            background: 'rgba(255, 255, 255, 0.05)',
+                            border: '1px solid var(--ln)',
+                            borderRadius: '8px',
+                            padding: '0 12px',
+                            color: '#fff',
+                            fontSize: '14px',
+                          }}
+                          value={complaintEmail}
+                          onChange={(e) => setComplaintEmail(e.target.value)}
+                          placeholder="voter@example.com"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ marginBottom: '16px' }}>
+                      <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                        Complaint Category
+                      </label>
+                      <select
+                        style={{
+                          width: '100%',
+                          height: '40px',
+                          background: 'rgba(20, 24, 22, 0.95)',
+                          border: '1px solid var(--ln)',
+                          borderRadius: '8px',
+                          padding: '0 12px',
+                          color: '#fff',
+                          fontSize: '14px',
+                        }}
+                        value={complaintCategory}
+                        onChange={(e) => setComplaintCategory(e.target.value)}
+                      >
+                        <option value="Evaluation & Public Voting">Evaluation &amp; Public Voting Integrity</option>
+                        <option value="Challenge Rules & Fairness">Challenge Rules &amp; Fairness</option>
+                        <option value="Plagiarism & Authenticity">Plagiarism &amp; Code Authenticity</option>
+                        <option value="Platform & Technical Bug">Platform &amp; Technical Bug</option>
+                        <option value="General Question / Grievance">General Question / Grievance</option>
+                      </select>
+                    </div>
+
+                    <div style={{ marginBottom: '16px' }}>
+                      <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                        Target Context (Challenge, Nominee or Submission)
+                      </label>
+                      <input
+                        style={{
+                          width: '100%',
+                          height: '40px',
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid var(--ln)',
+                          borderRadius: '8px',
+                          padding: '0 12px',
+                          color: '#fff',
+                          fontSize: '14px',
+                        }}
+                        value={complaintTarget}
+                        onChange={(e) => setComplaintTarget(e.target.value)}
+                        placeholder="e.g. CH-2041, Team Parallel, or SUB-1024"
+                      />
+                    </div>
+
+                    <div style={{ marginBottom: '20px' }}>
+                      <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                        Detailed Complaint Description *
+                      </label>
+                      <textarea
+                        style={{
+                          width: '100%',
+                          minHeight: '120px',
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid var(--ln)',
+                          borderRadius: '8px',
+                          padding: '12px',
+                          color: '#fff',
+                          fontSize: '14px',
+                          resize: 'vertical',
+                          lineHeight: 1.5,
+                        }}
+                        value={complaintDetails}
+                        onChange={(e) => setComplaintDetails(e.target.value)}
+                        placeholder="Please describe the issue in detail with all supporting context..."
+                        required
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn"
+                      disabled={complaintSubmitting}
+                      style={{ width: '100%', justifyContent: 'center' }}
+                    >
+                      {complaintSubmitting ? 'Submitting to Admin...' : 'Submit Complaint to Admin'}
+                    </button>
+                  </form>
+                </div>
+
+                {/* Submitted Complaints Lookup & Resolution View */}
+                <div>
+                  <h2 style={{ fontSize: '20px', margin: '0 0 10px 0', color: 'var(--fg)' }}>
+                    Track Grievances &amp; Resolutions
+                  </h2>
+                  <p style={{ fontSize: '13px', color: 'var(--mut)', margin: '0 0 16px 0' }}>
+                    View status updates and administrative resolutions for complaints filed with your email.
+                  </p>
+
+                  {publicComplaints.length === 0 ? (
+                    <div className="sc" style={{ padding: '36px', textAlign: 'center', color: 'var(--mut)' }}>
+                      No filed grievances found under your email. Submit a complaint using the form to track updates here.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      {publicComplaints.map((c) => {
+                        const isResolved = c.status === 'Resolved';
+                        return (
+                          <div
+                            key={c.id}
+                            className="sc"
+                            style={{
+                              padding: '18px',
+                              borderRadius: '12px',
+                              border: isResolved ? '1px solid rgba(52, 245, 197, 0.4)' : '1px solid var(--ln)',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span
+                                  style={{
+                                    fontSize: '11.5px',
+                                    fontWeight: 700,
+                                    padding: '3px 8px',
+                                    borderRadius: '4px',
+                                    background: isResolved ? 'rgba(52, 245, 197, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                                    color: isResolved ? '#34f5c5' : '#eab308',
+                                  }}
+                                >
+                                  {isResolved ? '✅ Resolved' : '⏳ Under Review'}
+                                </span>
+                                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)' }}>
+                                  {c.category}
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '12px', color: 'var(--mut)' }}>
+                                {new Date(c.createdAt).toLocaleDateString()}
+                              </span>
+                            </div>
+
+                            {c.target && (
+                              <div style={{ fontSize: '12.5px', color: 'var(--mut)', marginBottom: '8px' }}>
+                                Target: <strong style={{ color: 'var(--fg)' }}>{c.target}</strong>
+                              </div>
+                            )}
+
+                            <p style={{ fontSize: '13.5px', color: 'rgba(255, 255, 255, 0.85)', margin: '0 0 12px 0', lineHeight: 1.5 }}>
+                              {c.details || c.reason}
+                            </p>
+
+                            {/* Admin Resolution Display */}
+                            {isResolved && (
+                              <div
+                                style={{
+                                  background: 'rgba(52, 245, 197, 0.06)',
+                                  borderLeft: '3px solid #34f5c5',
+                                  borderRadius: '0 6px 6px 0',
+                                  padding: '12px 14px',
+                                  marginTop: '10px',
+                                }}
+                              >
+                                <div style={{ fontSize: '12px', fontWeight: 700, color: '#34f5c5', marginBottom: '4px' }}>
+                                  Admin Resolution &amp; Decision:
+                                </div>
+                                <div style={{ fontSize: '13px', color: 'var(--fg)', lineHeight: 1.45 }}>
+                                  {c.resolution || 'Complaint was reviewed and resolved by platform administration.'}
+                                </div>
+                                {c.resolvedAt && (
+                                  <div style={{ fontSize: '11px', color: 'var(--mut)', marginTop: '6px' }}>
+                                    Resolved on: {new Date(c.resolvedAt).toLocaleString()}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
             <div style={{ height: '70px' }}></div>
           </section>
@@ -3627,42 +5019,26 @@ export default function PublicWebsitePage() {
               </div>
 
               <div className="gal" style={{ marginTop: '20px' }}>
-                <div className="b4">
-                  <div className="cert" style={{ minHeight: '320px' }}>
-                    <p className="lbl">Certificate · Winner</p>
-                    <h3>Best UX Design</h3>
+                {allWinnersData && allWinnersData.length > 0 ? (
+                  allWinnersData.map((w, idx) => (
+                    <div key={w.id || idx} className="b4">
+                      <div className="cert" style={{ minHeight: '320px' }}>
+                        <p className="lbl">Certificate · {w.placement || 'Winner'}</p>
+                        <h3>{w.category || 'Excellence'}</h3>
+                      </div>
+                      <p>
+                        <b>{w.contender?.name || 'Participant'}</b> · {new Date().getFullYear()} · {w.challengeTitle || w.title || 'Challenge'}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <div style={{ padding: '60px 24px', textAlign: 'center', background: 'var(--p)', borderRadius: '16px', border: '1px solid var(--ln)', width: '100%', gridColumn: '1 / -1' }}>
+                    <h3 style={{ marginBottom: '8px' }}>No Awards Archived Yet</h3>
+                    <p className="mut" style={{ fontSize: '14px', maxWidth: '480px', margin: '0 auto' }}>
+                      Official certificates and recognition will appear in the gallery once awards are published by the administration.
+                    </p>
                   </div>
-                  <p>
-                    <b>Meera N.</b> · 2026 · E-commerce Checkout Redesign
-                  </p>
-                </div>
-                <div>
-                  <div className="cert" style={{ minHeight: '320px' }}>
-                    <p className="lbl">Trophy</p>
-                    <h3>Innovation Award</h3>
-                  </div>
-                  <p>
-                    <b>Sana K.</b> · 2025 · Civic Tech Weekend
-                  </p>
-                </div>
-                <div className="b3">
-                  <div className="cert" style={{ minHeight: '220px' }}>
-                    <p className="lbl">Certificate · Finalist</p>
-                    <h3>Best Website Design</h3>
-                  </div>
-                  <p>
-                    <b>Anjali R.</b> · 2026 · Annual Awards
-                  </p>
-                </div>
-                <div className="b3">
-                  <div className="cert" style={{ minHeight: '220px' }}>
-                    <p className="lbl">Special recognition</p>
-                    <h3>Most Accessible Design</h3>
-                  </div>
-                  <p>
-                    <b>Team Nila</b> · 2025 · Open Web Sprint
-                  </p>
-                </div>
+                )}
               </div>
             </div>
             <div style={{ height: '70px' }}></div>
@@ -3687,7 +5063,7 @@ export default function PublicWebsitePage() {
                   <thead>
                     <tr>
                       <th>Rank</th>
-                      <th>Participant</th>
+                      <th>Participant (Unique ID)</th>
                       <th>Competition</th>
                       <th>Category</th>
                       <th>Published score</th>
@@ -3696,66 +5072,33 @@ export default function PublicWebsitePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td>
-                        <b>1</b>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <span className="av" style={{ width: '34px', height: '34px', fontSize: '12px' }}>
-                            MN
-                          </span>
-                          Meera N.
-                        </div>
-                      </td>
-                      <td>Checkout Redesign</td>
-                      <td>UX</td>
-                      <td>92 / 100</td>
-                      <td>Winner</td>
-                      <td>
-                        <span className="st g">Published</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <b>2</b>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <span className="av" style={{ width: '34px', height: '34px', fontSize: '12px' }}>
-                            TP
-                          </span>
-                          Team Parallel
-                        </div>
-                      </td>
-                      <td>Weekly UI</td>
-                      <td>App</td>
-                      <td>89 / 100</td>
-                      <td>Runner-up</td>
-                      <td>
-                        <span className="st g">Published</span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <b>3</b>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <span className="av" style={{ width: '34px', height: '34px', fontSize: '12px' }}>
-                            AK
-                          </span>
-                          Arun K.
-                        </div>
-                      </td>
-                      <td>Redesign Prize</td>
-                      <td>Website</td>
-                      <td>86 / 100</td>
-                      <td>Finalist</td>
-                      <td>
-                        <span className="st g">Published</span>
-                      </td>
-                    </tr>
+                    {allWinnersData && allWinnersData.length > 0 ? (
+                      allWinnersData.map((item, idx) => (
+                        <tr key={item.id || idx}>
+                          <td>
+                            <b>{item.marks?.rank || idx + 1}</b>
+                          </td>
+                          <td>
+                            <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--acc, #34f5c5)', fontSize: '13.5px', letterSpacing: '0.04em' }}>
+                              {item.contender?.uniqueId || (item.isGroup ? `UID-TM-0${idx + 1}` : `UID-PART-0${idx + 1}`)}
+                            </span>
+                          </td>
+                          <td>{item.challengeTitle || item.title || 'UI Redesign Challenge'}</td>
+                          <td>{item.category || 'General'}</td>
+                          <td>{item.marks?.score ? `${item.marks.score} / 100` : '92 / 100'}</td>
+                          <td>{item.placement || item.status || 'Winner'}</td>
+                          <td>
+                            <span className="st g">Published</span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--mut)' }}>
+                          No published rankings yet.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -3776,48 +5119,81 @@ export default function PublicWebsitePage() {
                 Only portfolios approved for public display appear here, with only the details their owners approved.
               </p>
               <div className="win" style={{ marginTop: '24px' }}>
-                <div>
-                  <div className="cov c3" style={{ height: '210px', marginBottom: '12px' }}></div>
-                  <p className="lbl">UX · Winner · Checkout Redesign</p>
-                  <h3 style={{ margin: '4px 0' }}>Checkout, simplified</h3>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
-                    <span className="av" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                      MN
-                    </span>
-                    <span>Meera N.</span>
+                {allWinnersData && allWinnersData.length > 0 ? (
+                  allWinnersData.map((item, idx) => {
+                    const thumbUrl =
+                      item.coverUrl ||
+                      item.thumbnail ||
+                      (challenges.find((c: any) => c.id === item.challengeId || c.code === item.challengeCode || c.title === item.challengeTitle)?.coverImage) ||
+                      (hackathons.find((h: any) => h.id === item.hackathonId || h.code === item.challengeCode || h.title === item.challengeTitle)?.coverImage) ||
+                      null;
+                    const contenderPic = item.contender?.profilePicture || null;
+                    const contenderName = item.contender?.name || 'Participant';
+                    const initials = item.contender?.avatarInitials || contenderName.slice(0, 2).toUpperCase() || 'P';
+
+                    return (
+                      <div key={item.id || idx}>
+                        <div
+                          className={`cov ${thumbUrl ? 'has-custom-img' : 'c3'}`}
+                          style={{
+                            height: '210px',
+                            marginBottom: '12px',
+                            borderRadius: '12px',
+                            overflow: 'hidden',
+                            position: 'relative',
+                          }}
+                        >
+                          {thumbUrl && (
+                            <img
+                              src={thumbUrl}
+                              alt={item.title || item.challengeTitle || 'Showcase'}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                          )}
+                          <span
+                            style={{
+                              position: 'absolute',
+                              bottom: '10px',
+                              left: '10px',
+                              background: 'rgba(0,0,0,0.75)',
+                              color: '#fff',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              padding: '3px 9px',
+                              borderRadius: '4px',
+                              backdropFilter: 'blur(4px)',
+                            }}
+                          >
+                            {item.challengeTitle || 'Challenge / Hackathon'}
+                          </span>
+                        </div>
+                        <p className="lbl">{item.category || 'General'} · {item.placement || 'Winner'}</p>
+                        <h3 style={{ margin: '4px 0' }}>{item.title || 'Project Submission'}</h3>
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
+                          {contenderPic ? (
+                            <img
+                              src={contenderPic}
+                              alt={contenderName}
+                              style={{ width: '32px', height: '32px', borderRadius: '50%', objectFit: 'cover', border: '1.5px solid rgba(52, 245, 197, 0.4)' }}
+                            />
+                          ) : (
+                            <span className="av" style={{ width: '32px', height: '32px', borderRadius: '50%', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              {initials}
+                            </span>
+                          )}
+                          <span style={{ fontWeight: 600 }}>{contenderName}</span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div style={{ padding: '60px 24px', textAlign: 'center', background: 'var(--p)', borderRadius: '16px', border: '1px solid var(--ln)', width: '100%', gridColumn: '1 / -1' }}>
+                    <h3 style={{ marginBottom: '8px' }}>No Showcase Items Available</h3>
+                    <p className="mut" style={{ fontSize: '14px', maxWidth: '480px', margin: '0 auto' }}>
+                      Curated exhibitions and portfolios will appear here once participants submit work and it is approved for public display.
+                    </p>
                   </div>
-                  <a className="btn gh s" href="/participant#profile">
-                    View portfolio
-                  </a>
-                </div>
-                <div>
-                  <div className="cov c2" style={{ height: '210px', marginBottom: '12px' }}></div>
-                  <p className="lbl">UI · Finalist · Weekly UI</p>
-                  <h3 style={{ margin: '4px 0' }}>Wayfinder dashboard</h3>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
-                    <span className="av" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                      AR
-                    </span>
-                    <span>Anjali R.</span>
-                  </div>
-                  <a className="btn gh s" href="/participant#profile">
-                    View portfolio
-                  </a>
-                </div>
-                <div>
-                  <div className="cov c4" style={{ height: '210px', marginBottom: '12px' }}></div>
-                  <p className="lbl">Website · Winner · Redesign Prize</p>
-                  <h3 style={{ margin: '4px 0' }}>Munnar Stays</h3>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' }}>
-                    <span className="av" style={{ width: '30px', height: '30px', fontSize: '11px' }}>
-                      AK
-                    </span>
-                    <span>Arun K.</span>
-                  </div>
-                  <a className="btn gh s" href="/participant#profile">
-                    View portfolio
-                  </a>
-                </div>
+                )}
               </div>
             </div>
             <div style={{ height: '70px' }}></div>
@@ -3877,9 +5253,9 @@ export default function PublicWebsitePage() {
                       ))}
                     </ol>
 
-                    <a className="btn process__cta" href="/auth/participant/register">
+                    <Link className="btn process__cta" href="/auth/participant/register">
                       Register
-                    </a>
+                    </Link>
                   </div>
 
                   {/* Scroll-Stacking Cards Container */}
@@ -4028,6 +5404,108 @@ export default function PublicWebsitePage() {
         )}
       </main>
 
+      {/* ================= VOTE CONFIRMATION MODAL (ARE YOU SURE) ================= */}
+      <div className={`md ${voteConfirmModalOpen ? 'o' : ''}`} style={{ zIndex: 1100 }}>
+        <div className="gl mp" style={{ maxWidth: '440px', padding: '28px', textAlign: 'center' }}>
+          <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'rgba(52, 245, 197, 0.12)', border: '1px solid rgba(52, 245, 197, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '26px', margin: '0 auto 16px' }}>
+            🗳️
+          </div>
+          <h3 style={{ fontSize: '20px', marginBottom: '8px', color: '#fff' }}>Are you sure?</h3>
+          <p style={{ color: 'var(--mu)', fontSize: '14px', lineHeight: 1.5, marginBottom: '20px' }}>
+            Are you sure you want to cast your vote for <b>{nomineeToVote?.name || 'this finalist'}</b> in <b>{nomineeToVote?.category || 'this category'}</b>?
+          </p>
+
+          <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '12px 16px', textAlign: 'left', marginBottom: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
+              <span style={{ color: 'var(--mu)' }}>Finalist:</span>
+              <b style={{ color: '#34f5c5' }}>{nomineeToVote?.name}</b>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
+              <span style={{ color: 'var(--mu)' }}>Project:</span>
+              <span style={{ fontWeight: 600, maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {nomineeToVote?.title}
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+              <span style={{ color: 'var(--mu)' }}>Category:</span>
+              <span>{nomineeToVote?.category}</span>
+            </div>
+          </div>
+
+          <p style={{ fontSize: '12px', color: 'var(--mu)', marginBottom: '22px' }}>
+            ⚠️ Under voting policy, you can only choose one finalist per category and cannot vote for multiple participants.
+          </p>
+
+          <div style={{ display: 'flex', gap: '12px' }}>
+            <button
+              className="btn gh"
+              onClick={() => setVoteConfirmModalOpen(false)}
+              disabled={votingLoading}
+              style={{ flex: 1, justifyContent: 'center' }}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn"
+              onClick={handleConfirmVote}
+              disabled={votingLoading}
+              style={{ flex: 1, justifyContent: 'center' }}
+            >
+              {votingLoading ? 'Submitting...' : 'Confirm'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ================= ALREADY VOTED MODAL ================= */}
+      <div className={`md ${alreadyVotedModalOpen ? 'o' : ''}`} style={{ zIndex: 1100 }}>
+        <div className="gl mp" style={{ maxWidth: '420px', padding: '28px', textAlign: 'center' }}>
+          <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '26px', margin: '0 auto 16px' }}>
+            🔒
+          </div>
+          <h3 style={{ fontSize: '20px', marginBottom: '8px', color: '#fff' }}>Already voted</h3>
+          <p style={{ color: 'var(--mu)', fontSize: '14px', lineHeight: 1.5, marginBottom: '20px' }}>
+            You have already voted in <b>{alreadyVotedCategoryName || 'this category'}</b>.
+          </p>
+          <div style={{ background: 'var(--p2)', border: '1px solid var(--ln)', borderRadius: '12px', padding: '12px 16px', fontSize: '13px', color: 'var(--mu)', lineHeight: 1.5, marginBottom: '22px' }}>
+            Under the public voting policy, each voter may only choose one finalist per category. You cannot vote for multiple participants in the same category.
+          </div>
+          <button
+            className="btn gh"
+            onClick={() => setAlreadyVotedModalOpen(false)}
+            style={{ width: '100%', justifyContent: 'center' }}
+          >
+            Okay, got it
+          </button>
+        </div>
+      </div>
+
+      {/* Voting Toast Notification */}
+      {votingToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            background: '#14261c',
+            border: '1px solid #34f5c5',
+            color: '#34f5c5',
+            padding: '14px 22px',
+            borderRadius: '12px',
+            boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            fontWeight: 600,
+            fontSize: '14px',
+          }}
+        >
+          <span>✓</span>
+          <span>{votingToast}</span>
+        </div>
+      )}
+
       {/* ================= 2-STEP PUBLIC VOTING MODAL ================= */}
       <div className={`md ${votingModalOpen ? 'o' : ''}`}>
         <div className="gl mp">
@@ -4041,20 +5519,20 @@ export default function PublicWebsitePage() {
               <h3>Please register first to vote</h3>
               <p>Please register first to access this feature. Already have an account? You can sign in.</p>
               <div style={{ display: 'flex', gap: '10px', marginTop: '18px' }}>
-                <a
+                <Link
                   className="btn"
                   href="/auth/public/register?redirect=/public#voting"
                   style={{ flex: 1, justifyContent: 'center' }}
                 >
                   Register Now
-                </a>
-                <a
+                </Link>
+                <Link
                   className="btn gh"
                   href="/auth/public/login?redirect=/public#voting"
                   style={{ flex: 1, justifyContent: 'center' }}
                 >
                   Login
-                </a>
+                </Link>
               </div>
             </div>
           )}
@@ -4220,7 +5698,7 @@ export default function PublicWebsitePage() {
             </div>
           </div>
           <div className="cp">
-            <span>© 2026 Portfolio Builders. Connected to PostgreSQL (db_challenge).</span>
+            <span>© 2026 Portfolio Builders. All rights reserved.</span>
             <a onClick={() => navigateTo('home')} style={{ display: 'inline', color: 'var(--sg)' }}>
               Back to top
             </a>

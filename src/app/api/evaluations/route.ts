@@ -15,15 +15,21 @@ export async function GET(req: NextRequest) {
     const isAdmin = user.role === 'SUPER_ADMIN' || user.role === 'ADMIN';
     const isJudge = user.role === 'JUDGE';
 
-    if (!isJudge && !isAdmin) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
-    }
-
     const where: any = {};
+    const isParticipant = !isAdmin && !isJudge;
+    if (isParticipant) {
+      where.submission = {
+        status: { not: 'DRAFT' },
+        OR: [{ userId: user.id }, { team: { members: { some: { userId: user.id } } } }],
+      };
+      where.status = { not: 'DRAFT_SAVED' };
+    } else {
+      where.submission = { status: { not: 'DRAFT' } };
+    }
     if (submissionId) where.submissionId = submissionId;
     if (isJudge && !isAdmin) where.judgeId = user.id;
 
-    const evaluations = await prisma.evaluation.findMany({
+    const rawEvaluations = await prisma.evaluation.findMany({
       where,
       include: {
         judge: { select: { id: true, name: true, email: true, role: true } },
@@ -39,6 +45,30 @@ export async function GET(req: NextRequest) {
         revisions: true,
       },
       orderBy: { updatedAt: 'desc' },
+    });
+
+    const evaluations = rawEvaluations.map((ev) => {
+      let parsedScores: any[] = ev.scores || [];
+      if (ev.additionalNotes) {
+        try {
+          const notesData = JSON.parse(ev.additionalNotes);
+          if (notesData?.scores && typeof notesData.scores === 'object') {
+            const reconstructed = Object.entries(notesData.scores).map(([k, v]) => ({
+              id: `${ev.id}-${k}`,
+              criterionId: k,
+              score: Number(v) || 0,
+              criterion: { id: k, name: k, maxMarks: 25, weightPercent: 25 },
+            }));
+            if (reconstructed.length > 0) {
+              parsedScores = reconstructed;
+            }
+          }
+        } catch {}
+      }
+      return {
+        ...ev,
+        scores: parsedScores,
+      };
     });
 
     return NextResponse.json({ evaluations });
@@ -103,6 +133,15 @@ export async function POST(req: NextRequest) {
 
     const status = isFinal ? 'SUBMITTED' : 'DRAFT_SAVED';
 
+    const metadataNotes = JSON.stringify({
+      scores: scores || {},
+      feedback: feedback || '',
+      strengths: strengths || '',
+      improvementAreas: improvementAreas || '',
+      isDraft: !isFinal,
+      savedAt: new Date().toISOString(),
+    });
+
     const evaluation = await prisma.evaluation.upsert({
       where: {
         submissionId_judgeId: {
@@ -116,6 +155,7 @@ export async function POST(req: NextRequest) {
         feedback: feedback !== undefined ? feedback : existing?.feedback,
         strengths: strengths !== undefined ? strengths : existing?.strengths,
         improvementAreas: improvementAreas !== undefined ? improvementAreas : existing?.improvementAreas,
+        additionalNotes: metadataNotes,
         isReopened: false,
       },
       create: {
@@ -127,6 +167,7 @@ export async function POST(req: NextRequest) {
         feedback: feedback || '',
         strengths: strengths || '',
         improvementAreas: improvementAreas || '',
+        additionalNotes: metadataNotes,
       },
     });
 
@@ -204,83 +245,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Shortlisting recommendation / nomination
-    if (recommendAs) {
-      const sub = await prisma.submission.findUnique({
-        where: { id: submissionId },
-        include: { user: true },
-      });
-      if (sub) {
-        let cat = await prisma.awardCategory.findFirst({ where: { isPublicVoting: true } });
-        if (!cat) {
-          cat = await prisma.awardCategory.findFirst();
-        }
-        if (!cat) {
-          let prog = await prisma.awardProgramme.findFirst();
-          if (!prog) {
-            prog = await prisma.awardProgramme.create({
-              data: { name: 'Annual Platform Awards', year: '2026', status: 'Open' },
-            });
-          }
-          cat = await prisma.awardCategory.create({
-            data: {
-              programmeId: prog.id,
-              name: 'Excellence & Innovation',
-              judgingType: 'Judged',
-              status: 'Nominees published',
-              isPublicVoting: true,
-            },
-          });
-        }
-
-        let nomStatus: 'SHORTLISTED' | 'FINALIST' | 'WINNER' = 'SHORTLISTED';
-        const lower = recommendAs.toLowerCase();
-        if (lower.includes('winner')) nomStatus = 'WINNER';
-        else if (lower.includes('finalist')) nomStatus = 'FINALIST';
-
-        const existingNom = await prisma.nomination.findFirst({
-          where: { submissionId: sub.id },
-        });
-
-        if (existingNom) {
-          await prisma.nomination.update({
-            where: { id: existingNom.id },
-            data: {
-              status: nomStatus,
-              recommendedAs: recommendAs,
-              recommendNotes: recommendNotes !== undefined ? recommendNotes : existingNom.recommendNotes,
-              source: isAdmin ? 'Admin' : 'Judge',
-            },
-          });
-        } else {
-          await prisma.nomination.create({
-            data: {
-              categoryId: cat.id,
-              submissionId: sub.id,
-              nomineeTitle: sub.title,
-              nomineeName: sub.user.name,
-              source: isAdmin ? 'Admin' : 'Judge',
-              status: nomStatus,
-              recommendedAs: recommendAs,
-              recommendNotes: recommendNotes || '',
-            },
-          });
-        }
-
-        if (isAdmin) {
-          await prisma.auditLog.create({
-            data: {
-              adminId: user.id,
-              adminName: user.name,
-              action: 'Shortlisted best work',
-              module: 'Submissions & Evaluation',
-              record: `${sub.title} (${sub.code}) shortlisted as ${nomStatus}`,
-              reason: recommendNotes || 'Evaluated and shortlisted as best work by administrator.',
-            },
-          });
-        }
-      }
-    }
+    // Note: Admin evaluation is strictly to evaluate and assign rubric marks.
+    // Submissions are NOT automatically made finalists or visible for public voting.
+    // Promoting to Finalist occurs only when an administrator explicitly selects "As Finalist" in the Shortlisted Tier.
 
     return NextResponse.json({ success: true, evaluation });
   } catch (error: any) {

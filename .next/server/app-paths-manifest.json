@@ -1,3 +1,14 @@
 {
-  "/page": "app/page.js"
+  "/page": "app/page.js",
+  "/api/auth/route": "app/api/auth/route.js",
+  "/admin/page": "app/admin/page.js",
+  "/api/evaluations/route": "app/api/evaluations/route.js",
+  "/api/voting/route": "app/api/voting/route.js",
+  "/api/admin/actions/route": "app/api/admin/actions/route.js",
+  "/api/challenges/route": "app/api/challenges/route.js",
+  "/api/notifications/route": "app/api/notifications/route.js",
+  "/api/hackathons/route": "app/api/hackathons/route.js",
+  "/public/page": "app/public/page.js",
+  "/auth/admin/login/page": "app/auth/admin/login/page.js",
+  "/participant/page": "app/participant/page.js"
 }

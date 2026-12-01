@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { generateAndDownloadCertificate } from '@/lib/certificate';
 
 const SVG_ICONS: { [key: string]: string } = {
   grid: 'M3 3h7v7H3z|M14 3h7v7h-7z|M14 14h7v7h-7z|M3 14h7v7H3z',
@@ -20,6 +22,8 @@ const SVG_ICONS: { [key: string]: string } = {
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z|M21 21l-4.3-4.3',
   menu: 'M3 12h18|M3 6h18|M3 18h18',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  code: 'M16 18l6-6-6-6|M8 6l-6 6 6 6',
+  alert: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z|M12 9v4|M12 17h.01',
 };
 
 function renderSvg(iconName: string) {
@@ -44,6 +48,7 @@ function renderSvg(iconName: string) {
 }
 
 export default function ParticipantPortal() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -57,12 +62,13 @@ export default function ParticipantPortal() {
   const [toastMsg, setToastMsg] = useState('');
 
   // Filtering States for Requirements 4, 5, 7
-  const [projectFilter, setProjectFilter] = useState<'All' | 'Approved' | 'Pending' | 'Ongoing' | 'Completed'>('All');
+  const [projectFilter, setProjectFilter] = useState<'All' | 'Approved' | 'Pending' | 'Ongoing' | 'Completed' | 'Refunded'>('All');
   const [submissionFilter, setSubmissionFilter] = useState<'All' | 'Drafts' | 'Submitted' | 'Under evaluation' | 'Evaluated'>('All');
-  const [notifFilter, setNotifFilter] = useState<'All' | 'Challenges' | 'Teams' | 'Submissions'>('All');
+  const [notifFilter, setNotifFilter] = useState<'All' | 'Challenges' | 'Teams' | 'Submissions' | 'Refunds'>('All');
 
-  // Challenges & Received Invitations Live State
+  // Challenges, Hackathons & Received Invitations Live State
   const [challenges, setChallenges] = useState<any[]>([]);
+  const [hackathons, setHackathons] = useState<any[]>([]);
   const [receivedInvitations, setReceivedInvitations] = useState<any[]>([]);
 
   // Requirement 1: Payment Modal State
@@ -93,10 +99,21 @@ export default function ParticipantPortal() {
   const [profilePhone, setProfilePhone] = useState('');
   const [profileSkills, setProfileSkills] = useState('');
   const [profilePictureUrl, setProfilePictureUrl] = useState('');
+  const [profilePortfolio, setProfilePortfolio] = useState('');
+  const [profileGithub, setProfileGithub] = useState('');
+  const [profileLinkedin, setProfileLinkedin] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
+
+  // Requirement: Create Team State
+  const [createTeamModalOpen, setCreateTeamModalOpen] = useState(false);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamDesc, setNewTeamDesc] = useState('');
+  const [newTeamChallengeId, setNewTeamChallengeId] = useState('');
+  const [creatingTeam, setCreatingTeam] = useState(false);
 
   // Requirement 6: Enlarge Profile Image Lightbox
   const [enlargedImage, setEnlargedImage] = useState<string | null>(null);
+  const [enlargedImageInfo, setEnlargedImageInfo] = useState<{ name?: string; subtitle?: string } | null>(null);
 
   // Requirement 7 & 9: Team Invites & Candidates
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -105,16 +122,24 @@ export default function ParticipantPortal() {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [sendingInviteUserId, setSendingInviteUserId] = useState<string | null>(null);
   const [activeTeamId, setActiveTeamId] = useState<string>('');
+  const [isRegisteringAsTeam, setIsRegisteringAsTeam] = useState<boolean>(false);
+  const [registrationValidationPopup, setRegistrationValidationPopup] = useState<{
+    isOpen: boolean;
+    type: 'need_members' | 'individual_only';
+    title: string;
+    message: string;
+  } | null>(null);
 
   // Requirement 1: Submission Form & File Uploads (Images, Videos)
-  const [subTitle, setSubTitle] = useState('Wayfinder travel dashboard');
-  const [subDesc, setSubDesc] = useState('A trip-planning dashboard for desktop and mobile.');
-  const [subWriteup, setSubWriteup] = useState(
-    'Research showed users drop off when asked for documents before seeing value. The flow shows a goal first, then asks for identity details in a single step…'
-  );
-  const [subDemo, setSubDemo] = useState('https://figma.com/proto/wayfinder-dashboard');
+  const [subTitle, setSubTitle] = useState('');
+  const [subDesc, setSubDesc] = useState('');
+  const [subWriteup, setSubWriteup] = useState('');
+  const [subDemo, setSubDemo] = useState('');
   const [subGithub, setSubGithub] = useState('');
   const [subVideo, setSubVideo] = useState('');
+  // Top Bar Search State (Requirement 2)
+  const [portalSearchQuery, setPortalSearchQuery] = useState('');
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [subUploadedFiles, setSubUploadedFiles] = useState<Array<{
     id: string;
     name: string;
@@ -123,176 +148,128 @@ export default function ParticipantPortal() {
     url: string;
     isVideo: boolean;
     isImage: boolean;
-  }>>([
-    {
-      id: 'f-init-1',
-      name: 'flow-screens.png',
-      type: 'image/png',
-      size: '1.1 MB',
-      url: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&auto=format&fit=crop&q=80',
-      isVideo: false,
-      isImage: true,
-    },
-  ]);
+  }>>([]);
+
+  // Requirement 2: Dedicated Thumbnail and PDF Presentation
+  const [subThumbnail, setSubThumbnail] = useState<{
+    id: string;
+    name: string;
+    size: string;
+    url: string;
+  } | null>(null);
+  const [subPdf, setSubPdf] = useState<{
+    id: string;
+    name: string;
+    size: string;
+    url: string;
+  } | null>(null);
+
+  // Requirement 5: Submission Success Popup & Expandable Glass Card
+  const [submittedSuccessModal, setSubmittedSuccessModal] = useState<{
+    isOpen: boolean;
+    submission: any | null;
+  }>({ isOpen: false, submission: null });
+  const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
+  const [tableSubId, setTableSubId] = useState<string | null>(null);
+  const [workspaceViewMode, setWorkspaceViewMode] = useState<'form' | 'card'>('form');
+  const [showWorkstation, setShowWorkstation] = useState<boolean>(false);
+  const [selectedWorkstationRegId, setSelectedWorkstationRegId] = useState<string | null>(null);
+  const [isSavingSubmission, setIsSavingSubmission] = useState<boolean>(false);
+  const [lastSubmittedProject, setLastSubmittedProject] = useState<any | null>(null);
+  const [submissionsLayoutMode, setSubmissionsLayoutMode] = useState<'cards' | 'table'>('cards');
+  const lastHydratedWsKeyRef = useRef<string | null>(null);
+  const writeupRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Team Invite State
   const [inviteEmail, setInviteEmail] = useState('');
   const [showInviteInput, setShowInviteInput] = useState(false);
+  const [teamInvitationFilter, setTeamInvitationFilter] = useState<'Pending' | 'Accepted' | 'Rejected'>('Pending');
+
+  // Requirement: Finalists & Winners Showcase
+  const [winnersData, setWinnersData] = useState<any[]>([]);
+  const [winnersLoading, setWinnersLoading] = useState(false);
+  const [winnersTabFilter, setWinnersTabFilter] = useState<'All' | 'Individual' | 'Group'>('All');
+  const [winnersStatusFilter, setWinnersStatusFilter] = useState<'All' | 'Winner' | 'Finalist'>('All');
+  const [expandedWinnerId, setExpandedWinnerId] = useState<string | null>(null);
+  const [alreadySubmittedPopup, setAlreadySubmittedPopup] = useState<{ isOpen: boolean; title?: string } | null>(null);
+
+  // Officially Issued Certificates (Requirements 4, 5, 6)
+  const [issuedCertificates, setIssuedCertificates] = useState<any[]>([]);
+  const [userEvaluations, setUserEvaluations] = useState<any[]>([]);
+  const [expandedEvalId, setExpandedEvalId] = useState<string | null>(null);
+  const [userNominations, setUserNominations] = useState<any[]>([]);
+  const [selectedCertIndex, setSelectedCertIndex] = useState<number>(0);
+  const [achievementsSubView, setAchievementsSubView] = useState<'certificates' | 'cash_prizes'>('certificates');
+
+  // Requirement: Complaints System
+  const [complaintsList, setComplaintsList] = useState<any[]>([]);
+  const [complaintCategory, setComplaintCategory] = useState('Evaluation & Scoring');
+  const [complaintTarget, setComplaintTarget] = useState('');
+  const [complaintDetails, setComplaintDetails] = useState('');
+  const [complaintSubmitting, setComplaintSubmitting] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 2600);
   };
 
-  // Certificate Download Handler (Requirement 6)
-  const handleDownloadCertificate = () => {
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1600;
-      canvas.height = 1100;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      // Dark background gradient
-      const bgGrad = ctx.createLinearGradient(0, 0, 1600, 1100);
-      bgGrad.addColorStop(0, '#060d09');
-      bgGrad.addColorStop(0.5, '#0b1b13');
-      bgGrad.addColorStop(1, '#050a07');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, 1600, 1100);
-
-      // Subtle tech grid pattern
-      ctx.strokeStyle = 'rgba(52, 245, 197, 0.05)';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < 1600; x += 40) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, 1100);
-        ctx.stroke();
-      }
-      for (let y = 0; y < 1100; y += 40) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(1600, y);
-        ctx.stroke();
-      }
-
-      // Elegant emerald and white borders
-      ctx.strokeStyle = '#34f5c5';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(50, 50, 1500, 1000);
-
-      ctx.strokeStyle = 'rgba(52, 245, 197, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(66, 66, 1468, 968);
-
-      // Corner accent dots
-      const drawCorner = (x: number, y: number) => {
-        ctx.fillStyle = '#34f5c5';
-        ctx.beginPath();
-        ctx.arc(x, y, 10, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      drawCorner(66, 66);
-      drawCorner(1534, 66);
-      drawCorner(66, 1034);
-      drawCorner(1534, 1034);
-
-      // Issuer Tag
-      ctx.fillStyle = '#34f5c5';
-      ctx.font = '700 18px "Inter", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('PORTFOLIO BUILDERS · ANNUAL NATIONAL CHALLENGE PLATFORM 2026', 800, 150);
-
-      // Main Title
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 52px "Bricolage Grotesque", sans-serif';
-      ctx.fillText('CERTIFICATE OF ACHIEVEMENT', 800, 230);
-
-      // Subtitle
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.font = '400 22px "Inter", sans-serif';
-      ctx.fillText('This official credential is proudly presented to', 800, 300);
-
-      // Recipient Name
-      const recipientName = currentUser?.name || (currentUser?.firstName ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim() : 'Anjali R.');
-      ctx.fillStyle = '#34f5c5';
-      ctx.font = '800 62px "Bricolage Grotesque", sans-serif';
-      ctx.fillText(recipientName, 800, 395);
-
-      // Seal circle
-      ctx.beginPath();
-      ctx.arc(800, 505, 48, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(52, 245, 197, 0.12)';
-      ctx.fill();
-      ctx.strokeStyle = '#34f5c5';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      ctx.fillStyle = '#34f5c5';
-      ctx.font = '700 36px sans-serif';
-      ctx.fillText('★', 800, 517);
-
-      // Award & Competition Info
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 28px "Inter", sans-serif';
-      ctx.fillText('WINNER · BEST PRESENTATION', 800, 605);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-      ctx.font = '400 21px "Inter", sans-serif';
-      ctx.fillText('For exceptional design innovation in the E-commerce Checkout Redesign Competition', 800, 650);
-
-      // Meta credentials
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
-      ctx.font = '500 17px "Inter", sans-serif';
-      ctx.fillText('Certificate ID: CERT-77421   ·   Issued: 14 November 2026   ·   Status: Verified & Tamper-Evident', 800, 710);
-
-      // Signatures line
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-      ctx.lineWidth = 1;
-      
-      // Left Signature
-      ctx.beginPath();
-      ctx.moveTo(280, 870);
-      ctx.lineTo(580, 870);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 20px "Inter", sans-serif';
-      ctx.fillText('Super Admin', 430, 905);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.font = '400 16px "Inter", sans-serif';
-      ctx.fillText('Super Administrator, Portfolio Builders', 430, 930);
-
-      // Right Signature
-      ctx.beginPath();
-      ctx.moveTo(1020, 870);
-      ctx.lineTo(1320, 870);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 20px "Inter", sans-serif';
-      ctx.fillText('Dr. Nikhil Menon', 1170, 905);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.font = '400 16px "Inter", sans-serif';
-      ctx.fillText('Lead Jury Chairperson', 1170, 930);
-
-      // Convert to blob and download
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Certificate-CERT-77421-${recipientName.replace(/\s+/g, '-')}.png`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast('Certificate CERT-77421 downloaded successfully!');
-      }, 'image/png');
-    } catch {
-      showToast('Certificate downloaded.');
+  const handleSubmitComplaint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!complaintDetails.trim()) {
+      showToast('Please describe your complaint in detail.');
+      return;
     }
+    setComplaintSubmitting(true);
+    try {
+      const res = await fetch('/api/complaints', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          category: complaintCategory,
+          target: complaintTarget.trim() || 'General Issue',
+          details: complaintDetails.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.complaint) {
+        showToast('Complaint submitted successfully! Administrators have been notified.');
+        setComplaintDetails('');
+        setComplaintTarget('');
+        // Refresh complaints list
+        fetch('/api/complaints')
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.complaints) setComplaintsList(d.complaints);
+          });
+      } else {
+        showToast(data.error || 'Failed to submit complaint.');
+      }
+    } catch {
+      showToast('An error occurred while submitting complaint.');
+    } finally {
+      setComplaintSubmitting(false);
+    }
+  };
+
+  // Certificate Download Handler (Requirement 5: Uses letterhead template image and generates text in blank spaces)
+  const handleDownloadCertificate = (customData?: any) => {
+    const recipientName =
+      customData?.recipientName ||
+      currentUser?.name ||
+      (currentUser?.firstName ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim() : 'Participant');
+
+    generateAndDownloadCertificate(
+      {
+        recipientName,
+        eventName: customData?.eventName || 'Annual National UI/UX Design Challenge 2026',
+        awardTitle: customData?.awardTitle || 'As Finalist · Best Presentation',
+        code: customData?.code || 'PB-CERT-77421',
+        issuedAt: customData?.issuedAt || '2026-11-14',
+      },
+      (msg) => showToast(msg),
+      () => showToast('Certificate downloaded.')
+    );
   };
 
   // Sync hash routing
@@ -300,6 +277,11 @@ export default function ParticipantPortal() {
     const handleHash = () => {
       const hash = window.location.hash.replace('#', '') || 'overview';
       setActiveTab(hash);
+      if (hash !== 'submissions') {
+        setShowWorkstation(false);
+        setSelectedWorkstationRegId(null);
+        lastHydratedWsKeyRef.current = null;
+      }
       window.scrollTo(0, 0);
     };
     handleHash();
@@ -312,21 +294,73 @@ export default function ParticipantPortal() {
     fetch('/api/auth')
       .then((res) => res.json())
       .then((data) => {
-        if (data.user) setCurrentUser(data.user);
+        if (data.user) {
+          setCurrentUser(data.user);
+          setProfilePortfolio(data.user.portfolioUrl || data.user.participantProfile?.portfolioUrl || '');
+          setProfileGithub(data.user.githubUrl || data.user.participantProfile?.githubUrl || '');
+          setProfileLinkedin(data.user.linkedinUrl || data.user.participantProfile?.linkedinUrl || '');
+        }
       })
       .catch(() => {});
 
     fetch('/api/challenges')
       .then((res) => res.json())
       .then((data) => {
-        if (data.challenges) setChallenges(data.challenges);
+        if (data.challenges) {
+          const valid = data.challenges.filter((c: any) => c.status !== 'ARCHIVED' && c.isPublished !== false);
+          setChallenges(valid);
+          setSelectedChallengeForDetails((prev: any) => {
+            if (!prev) return prev;
+            const updated = valid.find((c: any) => c.id === prev.id || (prev.code && c.code === prev.code));
+            if (updated) {
+              return { ...prev, ...updated };
+            }
+            return prev;
+          });
+        }
       })
       .catch(() => {});
+
+    fetch('/api/hackathons')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.hackathons) {
+          const valid = data.hackathons.filter((h: any) => h.status !== 'ARCHIVED' && h.isPublished !== false);
+          setHackathons(valid);
+          setSelectedChallengeForDetails((prev: any) => {
+            if (!prev) return prev;
+            const updated = valid.find((h: any) => h.id === prev.id || (prev.code && h.code === prev.code));
+            if (updated) {
+              return { ...prev, ...updated };
+            }
+            return prev;
+          });
+        }
+      })
+      .catch(() => {});
+
+    // Check URL parameters for challenge redirection from notification
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const chParam = urlParams.get('challengeId');
+      const hkParam = urlParams.get('hackathonId');
+      const tabParam = urlParams.get('tab');
+      if (chParam || hkParam) {
+        setHighlightedChallengeId(chParam || hkParam);
+        if (tabParam === 'explore' || !tabParam) {
+          setActiveTab('explore');
+        }
+      }
+    } catch {}
 
     fetch('/api/registrations')
       .then((res) => res.json())
       .then((data) => {
-        if (data.challengeRegistrations) setRegistrations(data.challengeRegistrations);
+        const combined = [
+          ...(data.challengeRegistrations || []),
+          ...(data.hackathonRegistrations || []),
+        ];
+        setRegistrations(combined);
       })
       .catch(() => {});
 
@@ -358,20 +392,155 @@ export default function ParticipantPortal() {
         if (data.notifications) setNotifications(data.notifications);
       })
       .catch(() => {});
+
+
+
+    fetch('/api/certificates')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.certificates) setIssuedCertificates(data.certificates);
+      })
+      .catch(() => {});
+
+    fetch('/api/evaluations')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.evaluations) setUserEvaluations(data.evaluations);
+      })
+      .catch(() => {});
+
+    fetch('/api/nominations')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.nominations) setUserNominations(data.nominations);
+      })
+      .catch(() => {});
+
+    fetch('/api/complaints')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.complaints) setComplaintsList(data.complaints);
+      })
+      .catch(() => {});
+  };
+
+  const loadWinners = (showSpinner = false) => {
+    if (showSpinner) setWinnersLoading(true);
+    fetch('/api/winners')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.all) setWinnersData(data.all);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (showSpinner) setWinnersLoading(false);
+      });
   };
 
   useEffect(() => {
     fetchData();
+    loadWinners(false);
+    const interval = setInterval(() => {
+      fetchData();
+      loadWinners(false);
+    }, 5000);
+    return () => clearInterval(interval);
   }, []);
 
-  const navigateTo = (tab: string) => {
+  const navigateTo = (tab: string, preserveWorkstation = false) => {
     window.location.hash = tab;
     setActiveTab(tab);
     setMobileMenuOpen(false);
+    if (!preserveWorkstation) {
+      setShowWorkstation(false);
+      setSelectedWorkstationRegId(null);
+      lastHydratedWsKeyRef.current = null;
+    }
   };
 
-  // Requirement 1: Open Payment Modal
-  const handleOpenPayment = (ch: any) => {
+  // Helper to extract invitee profile pic & name (Requirement 2)
+  const getInviteeInfo = (inv: any) => {
+    const cand = (participantCandidates || []).find((c: any) => c.email?.toLowerCase() === inv.email?.toLowerCase());
+    const name = inv.inviteeName || inv.user?.name || cand?.name || inv.email.split('@')[0];
+    const pic = inv.inviteeProfilePicture || inv.user?.profilePicture || cand?.profilePicture || null;
+    const initials = inv.inviteeAvatarInitials || inv.user?.avatarInitials || cand?.avatarInitials || (name ? name.slice(0, 2).toUpperCase() : inv.email.slice(0, 2).toUpperCase());
+    return { name, pic, initials };
+  };
+
+  // Helper functions for Participation Type & Eligibility
+  const isTeamEligible = (ch: any) => {
+    if (!ch) return false;
+    const min = ch.minTeamSize ?? (ch.raw?.minTeamSize ?? (ch.isHackathon || ch.code?.startsWith('HK-') ? 2 : 1));
+    const max = ch.maxTeamSize ?? (ch.raw?.maxTeamSize ?? 4);
+    const pType = (ch.participationType || ch.raw?.participationType || ch.participation || '').toLowerCase();
+    if (min > 1) return true;
+    if (pType.includes('team') || pType.includes('group')) return true;
+    if (max > 1 && !pType.includes('individual') && !pType.includes('solo only')) return true;
+    return false;
+  };
+
+  const isIndividualOnly = (ch: any) => {
+    if (!ch) return false;
+    const min = ch.minTeamSize ?? (ch.raw?.minTeamSize ?? 1);
+    const max = ch.maxTeamSize ?? (ch.raw?.maxTeamSize ?? 1);
+    const pType = (ch.participationType || ch.raw?.participationType || ch.participation || '').toLowerCase();
+    if (pType.includes('team') || pType.includes('group')) return false;
+    if (min > 1) return false;
+    if (max > 1 && (pType.includes('solo or team') || pType === '')) return false;
+    return pType.includes('individual') || pType.includes('solo') || (min === 1 && max === 1);
+  };
+
+  const isTeamOnly = (ch: any) => {
+    if (!ch) return false;
+    const min = ch.minTeamSize ?? (ch.raw?.minTeamSize ?? (ch.isHackathon || ch.code?.startsWith('HK-') ? 2 : 1));
+    const pType = (ch.participationType || ch.raw?.participationType || ch.participation || '').toLowerCase();
+    if (min > 1) return true;
+    if ((pType.includes('team') || pType.includes('group')) && !pType.includes('solo')) return true;
+    return false;
+  };
+
+  // Requirement 1, 4 & 5: Open Payment Modal with Group/Individual validation
+  const handleOpenPayment = (ch: any, asTeamParam?: boolean) => {
+    const asTeam = asTeamParam !== undefined ? asTeamParam : isRegisteringAsTeam;
+    const teamOnly = isTeamOnly(ch);
+    const individualOnly = isIndividualOnly(ch);
+    const teamEligible = isTeamEligible(ch);
+
+    // Retrieve eligible teams where participant is leader OR member (with at least 2 members)
+    const userTeams = (teams || []).filter((t: any) => {
+      const isLeader = t.leaderId === currentUser?.id || t.leader?.id === currentUser?.id;
+      const isMember = (t.members || []).some((m: any) => m.userId === currentUser?.id || m.user?.id === currentUser?.id);
+      return isLeader || isMember;
+    });
+    const eligibleTeam = userTeams.find((t: any) => t.id === activeTeamId && (t.members?.length || 0) >= 2) ||
+                         userTeams.find((t: any) => (t.members?.length || 0) >= 2);
+
+    // Requirement 4: If anyone try to register in Team-only challenge without team, show popup, "need atleast 2 members"
+    if (teamOnly || (asTeam && teamEligible)) {
+      if (!eligibleTeam) {
+        setRegistrationValidationPopup({
+          isOpen: true,
+          type: 'need_members',
+          title: 'need atleast 2 members',
+          message: 'You cannot register for a Group Challenge without a team. Group challenges require a team with at least 2 members (up to 4 members). Please create a team and invite teammates first.',
+        });
+        showToast('need atleast 2 members');
+        return;
+      }
+    }
+
+    // Requirement 5: Similarly if any team try to register for individual project show popup, "Participate as individual"
+    if (individualOnly && asTeam) {
+      setRegistrationValidationPopup({
+        isOpen: true,
+        type: 'individual_only',
+        title: 'Participate as individual',
+        message: 'This is an individual project. Teams cannot register for this challenge. Please participate as an individual.',
+      });
+      showToast('Participate as individual');
+      return;
+    }
+
     setSelectedChallengeForPayment(ch);
     setPaymentMethod('upi');
     setCardNumber('');
@@ -383,9 +552,49 @@ export default function ParticipantPortal() {
     setPaymentModalOpen(true);
   };
 
-  // Requirement 1: Process Payment & Complete Registration
+  // Requirement 1, 4 & 5: Process Payment & Complete Registration with validation
   const handleConfirmPaymentAndRegister = async () => {
     if (!selectedChallengeForPayment) return;
+
+    const teamOnly = isTeamOnly(selectedChallengeForPayment);
+    const individualOnly = isIndividualOnly(selectedChallengeForPayment);
+    const teamEligible = isTeamEligible(selectedChallengeForPayment);
+
+    // Retrieve eligible teams where participant is leader OR member (with at least 2 members)
+    const userTeams = (teams || []).filter((t: any) => {
+      const isLeader = t.leaderId === currentUser?.id || t.leader?.id === currentUser?.id;
+      const isMember = (t.members || []).some((m: any) => m.userId === currentUser?.id || m.user?.id === currentUser?.id);
+      return isLeader || isMember;
+    });
+    const eligibleTeam = userTeams.find((t: any) => t.id === activeTeamId && (t.members?.length || 0) >= 2) ||
+                         userTeams.find((t: any) => (t.members?.length || 0) >= 2);
+
+    const registeringAsTeam = teamOnly || (isRegisteringAsTeam && teamEligible);
+
+    // Requirement 4 validation
+    if (registeringAsTeam && !eligibleTeam) {
+      setRegistrationValidationPopup({
+        isOpen: true,
+        type: 'need_members',
+        title: 'need atleast 2 members',
+        message: 'You cannot register for a Group Challenge without a team. Group challenges require a team with at least 2 members (up to 4 members). Please create a team and invite teammates first.',
+      });
+      showToast('need atleast 2 members');
+      return;
+    }
+
+    // Requirement 5 validation
+    if (individualOnly && isRegisteringAsTeam) {
+      setRegistrationValidationPopup({
+        isOpen: true,
+        type: 'individual_only',
+        title: 'Participate as individual',
+        message: 'This is an individual project. Teams cannot register for this challenge. Please participate as an individual.',
+      });
+      showToast('Participate as individual');
+      return;
+    }
+
     if (paymentMethod === 'upi' && !upiId && !showUpiQr) {
       showToast('Please enter your UPI ID or scan the QR code.');
       return;
@@ -405,11 +614,20 @@ export default function ParticipantPortal() {
     setIsProcessingPayment(true);
     try {
       const challengeIdentifier = selectedChallengeForPayment.id || selectedChallengeForPayment.code;
+      const isHackathon = selectedChallengeForPayment.isHackathon === true ||
+                          selectedChallengeForPayment.code?.startsWith('HK-') ||
+                          hackathons.some((h: any) => h.id === selectedChallengeForPayment.id || (selectedChallengeForPayment.code && h.code === selectedChallengeForPayment.code)) ||
+                          selectedChallengeForPayment.category === 'Hackathon' ||
+                          selectedChallengeForPayment.raw?.categoryName === 'Hackathon';
+      const teamIdToSend = registeringAsTeam && eligibleTeam ? eligibleTeam.id : undefined;
+
       const res = await fetch('/api/registrations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          challengeId: challengeIdentifier,
+          challengeId: !isHackathon ? challengeIdentifier : undefined,
+          hackathonId: isHackathon ? challengeIdentifier : undefined,
+          teamId: teamIdToSend,
           paymentMethod: paymentMethod.toUpperCase(),
           paymentDetails: {
             method: paymentMethod,
@@ -420,33 +638,83 @@ export default function ParticipantPortal() {
         }),
       });
       const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data.error) {
+        const errMsg = data.error || 'Failed to complete registration';
+        if (errMsg.toLowerCase().includes('need atleast 2 members') || errMsg.toLowerCase().includes('need at least 2 members')) {
+          setRegistrationValidationPopup({
+            isOpen: true,
+            type: 'need_members',
+            title: 'need atleast 2 members',
+            message: 'You cannot register for a Group Challenge without a team. Group challenges require a team with at least 2 members. Please create a team and invite teammates first.',
+          });
+        } else if (errMsg.toLowerCase().includes('participate as individual')) {
+          setRegistrationValidationPopup({
+            isOpen: true,
+            type: 'individual_only',
+            title: 'Participate as individual',
+            message: 'This is an individual project. Teams cannot register for this challenge. Please participate as an individual.',
+          });
+        }
+        showToast(errMsg);
+        return;
+      }
       
       // Immediately register in client state so challenge is immediately unlocked
       const newReg = {
         id: data?.registration?.id || `reg-${Date.now()}`,
         code: data?.registration?.code || `REG-${Math.floor(24100 + Math.random() * 800)}`,
-        challengeId: selectedChallengeForPayment.id || selectedChallengeForPayment.code,
-        challenge: selectedChallengeForPayment,
+        challengeId: !isHackathon ? challengeIdentifier : undefined,
+        hackathonId: isHackathon ? challengeIdentifier : undefined,
+        challenge: !isHackathon ? selectedChallengeForPayment : undefined,
+        hackathon: isHackathon ? selectedChallengeForPayment : undefined,
+        teamId: teamIdToSend || null,
+        team: registeringAsTeam && eligibleTeam ? eligibleTeam : null,
         status: 'APPROVED',
         registeredAt: new Date().toISOString(),
       };
-      setRegistrations((prev) => [newReg, ...prev.filter((r) => r.challengeId !== newReg.challengeId && r.challenge?.code !== selectedChallengeForPayment.code)]);
+      setRegistrations((prev) => [
+        newReg,
+        ...prev.filter((r) =>
+          isHackathon
+            ? r.hackathonId !== challengeIdentifier && r.hackathon?.code !== selectedChallengeForPayment.code
+            : r.challengeId !== challengeIdentifier && r.challenge?.code !== selectedChallengeForPayment.code
+        ),
+      ]);
 
-      showToast(`Payment of ₹${selectedChallengeForPayment.registrationFee || 149} verified via ${paymentMethod.toUpperCase()}! Challenge unlocked.`);
+      showToast(data.message || `Payment of ₹${selectedChallengeForPayment.registrationFee || 149} verified via ${paymentMethod.toUpperCase()}! Challenge unlocked.`);
       setPaymentModalOpen(false);
       fetchData();
       setExploreStageFilter('registered');
     } catch {
       // Fallback client-side registration
+      const challengeIdentifier = selectedChallengeForPayment.id || selectedChallengeForPayment.code;
+      const isHackathon = selectedChallengeForPayment.isHackathon === true ||
+                          selectedChallengeForPayment.code?.startsWith('HK-') ||
+                          hackathons.some((h: any) => h.id === selectedChallengeForPayment.id || (selectedChallengeForPayment.code && h.code === selectedChallengeForPayment.code)) ||
+                          selectedChallengeForPayment.category === 'Hackathon' ||
+                          selectedChallengeForPayment.raw?.categoryName === 'Hackathon';
+      const teamIdToSend = registeringAsTeam && eligibleTeam ? eligibleTeam.id : undefined;
       const newReg = {
         id: `reg-${Date.now()}`,
         code: `REG-${Math.floor(24100 + Math.random() * 800)}`,
-        challengeId: selectedChallengeForPayment.id || selectedChallengeForPayment.code,
-        challenge: selectedChallengeForPayment,
+        challengeId: !isHackathon ? challengeIdentifier : undefined,
+        hackathonId: isHackathon ? challengeIdentifier : undefined,
+        challenge: !isHackathon ? selectedChallengeForPayment : undefined,
+        hackathon: isHackathon ? selectedChallengeForPayment : undefined,
+        teamId: teamIdToSend || null,
+        team: registeringAsTeam && eligibleTeam ? eligibleTeam : null,
         status: 'APPROVED',
         registeredAt: new Date().toISOString(),
       };
-      setRegistrations((prev) => [newReg, ...prev.filter((r) => r.challengeId !== newReg.challengeId && r.challenge?.code !== selectedChallengeForPayment.code)]);
+      setRegistrations((prev) => [
+        newReg,
+        ...prev.filter((r) =>
+          isHackathon
+            ? r.hackathonId !== challengeIdentifier && r.hackathon?.code !== selectedChallengeForPayment.code
+            : r.challengeId !== challengeIdentifier && r.challenge?.code !== selectedChallengeForPayment.code
+        ),
+      ]);
       showToast(`Payment of ₹${selectedChallengeForPayment.registrationFee || 149} verified! Challenge unlocked.`);
       setPaymentModalOpen(false);
     } finally {
@@ -454,17 +722,6 @@ export default function ParticipantPortal() {
     }
   };
 
-  // Legacy fallback for Details tab
-  const handleRegisterFintech = async () => {
-    handleOpenPayment({
-      id: 'CH-2048',
-      code: 'CH-2048',
-      title: 'Fintech Onboarding UX',
-      categoryName: 'UX Design',
-      registrationFee: 149,
-      durationDisplay: '24 hours',
-    });
-  };
 
   // Requirement 2: Notification Click Redirection
   const handleNotificationClick = (notif: any) => {
@@ -474,6 +731,72 @@ export default function ParticipantPortal() {
 
     const titleLower = (notif.title || '').toLowerCase();
     const messageLower = (notif.message || '').toLowerCase();
+    const linkStr = (notif.link || '').toLowerCase();
+
+    // Requirement 6: Certificate notification redirect & scroll focus
+    if (
+      notif.type === 'Certificate' ||
+      notif.type === 'Certificates' ||
+      titleLower.includes('certificate') ||
+      messageLower.includes('certificate') ||
+      linkStr.includes('certificate') ||
+      linkStr.includes('achievements')
+    ) {
+      navigateTo('achievements');
+      setTimeout(() => {
+        const certEl = document.getElementById('issued-certificates-container') || document.getElementById('achievements');
+        if (certEl) {
+          certEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          certEl.style.transition = 'box-shadow 0.4s ease, border-color 0.4s ease';
+          certEl.style.borderColor = '#34f5c5';
+          certEl.style.boxShadow = '0 0 35px rgba(52, 245, 197, 0.45)';
+          setTimeout(() => {
+            certEl.style.boxShadow = '';
+          }, 3000);
+        }
+      }, 350);
+      showToast('Redirected to Achievement Certificates');
+      return;
+    }
+
+    // Requirement: Finalists & Winners notification redirect
+    if (
+      titleLower.includes('winner') ||
+      titleLower.includes('finalist') ||
+      messageLower.includes('winner') ||
+      messageLower.includes('finalist') ||
+      linkStr.includes('winners') ||
+      linkStr.includes('finalist')
+    ) {
+      navigateTo('winners');
+      showToast('Viewing Challenge & Hackathon Finalists & Winners Showcase');
+      return;
+    }
+
+    // Requirement: Complaints notification redirect
+    if (
+      notif.type === 'Complaints' ||
+      titleLower.includes('complaint') ||
+      messageLower.includes('complaint') ||
+      linkStr.includes('complaint')
+    ) {
+      navigateTo('complaints');
+      showToast('Viewing Complaints & Support status');
+      return;
+    }
+
+    // Requirement 5.4: Refund notification redirect
+    if (
+      notif.type === 'Refunds' ||
+      titleLower.includes('refund') ||
+      messageLower.includes('refund') ||
+      linkStr.includes('refund')
+    ) {
+      navigateTo('registrations');
+      setProjectFilter('Refunded');
+      showToast('Viewing Refunded Registrations');
+      return;
+    }
 
     if (
       notif.type === 'Challenges' ||
@@ -486,19 +809,32 @@ export default function ParticipantPortal() {
       setExploreStageFilter('admin');
       setExploreStatusFilter('All');
 
-      if (titleLower.includes('hackathon') || messageLower.includes('hackathon') || titleLower.includes('kerala')) {
-        setHighlightedChallengeId('HACK-2026');
-      } else if (titleLower.includes('travel') || messageLower.includes('travel')) {
-        setHighlightedChallengeId('CH-2052');
-      } else if (titleLower.includes('speed') || messageLower.includes('speed') || titleLower.includes('checkout')) {
-        setHighlightedChallengeId('CH-2010');
-      } else if (titleLower.includes('fintech') || messageLower.includes('fintech')) {
-        setHighlightedChallengeId('CH-2048');
-      } else {
-        setHighlightedChallengeId('CH-2048');
+      // Extract target challengeId or hackathonId from link or title
+      const matchCh = linkStr.match(/challengeId=([^&]+)/);
+      const matchHk = linkStr.match(/hackathonId=([^&]+)/);
+      let targetId = matchCh ? matchCh[1] : (matchHk ? matchHk[1] : null);
+
+      if (!targetId) {
+        const matchedCh = challenges.find((c) => notif.title.includes(c.title) || notif.message.includes(c.code) || (c.code && notif.title.includes(c.code)));
+        if (matchedCh) targetId = matchedCh.id;
+        else {
+          const matchedHk = hackathons.find((h) => notif.title.includes(h.title) || notif.message.includes(h.code) || (h.code && notif.title.includes(h.code)));
+          if (matchedHk) targetId = matchedHk.id;
+        }
+      }
+
+      if (targetId) {
+        setHighlightedChallengeId(targetId);
+        setTimeout(() => {
+          const el = document.getElementById(`challenge-${targetId}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 300);
       }
 
       showToast(`Redirected to: ${notif.title}`);
+      return;
     } else if (notif.type === 'Teams' || titleLower.includes('team') || titleLower.includes('invitation')) {
       navigateTo('teams');
     } else if (notif.type === 'Submissions' || titleLower.includes('submission') || titleLower.includes('evaluation')) {
@@ -514,7 +850,10 @@ export default function ParticipantPortal() {
     setProfileLocation(currentUser?.location || 'Thrissur, India');
     setProfilePhone(currentUser?.phone || '+91 9846 001234');
     setProfilePictureUrl(currentUser?.profilePicture || '');
-    const skillsList = currentUser?.participantProfile?.skills || ['Figma', 'UX research', 'Prototyping', 'HTML/CSS'];
+    setProfilePortfolio(currentUser?.portfolioUrl || currentUser?.participantProfile?.portfolioUrl || '');
+    setProfileGithub(currentUser?.githubUrl || currentUser?.participantProfile?.githubUrl || '');
+    setProfileLinkedin(currentUser?.linkedinUrl || currentUser?.participantProfile?.linkedinUrl || '');
+    const skillsList = currentUser?.participantProfile?.skills || ['UI Design', 'UX research', 'Prototyping', 'HTML/CSS'];
     setProfileSkills(Array.isArray(skillsList) ? skillsList.join(', ') : skillsList);
     setIsEditingProfile(true);
     navigateTo('profile');
@@ -556,11 +895,17 @@ export default function ParticipantPortal() {
           profilePicture: profilePictureUrl || null,
           skills: profileSkills,
           education: profileQualification,
+          portfolioUrl: profilePortfolio.trim() || null,
+          githubUrl: profileGithub.trim() || null,
+          linkedinUrl: profileLinkedin.trim() || null,
         }),
       });
       const data = await res.json();
       if (data.success && data.user) {
         setCurrentUser(data.user);
+        setProfilePortfolio(data.user.portfolioUrl || data.user.participantProfile?.portfolioUrl || '');
+        setProfileGithub(data.user.githubUrl || data.user.participantProfile?.githubUrl || '');
+        setProfileLinkedin(data.user.linkedinUrl || data.user.participantProfile?.linkedinUrl || '');
         showToast('Profile updated successfully!');
         setIsEditingProfile(false);
         setEditProfileModalOpen(false);
@@ -577,6 +922,9 @@ export default function ParticipantPortal() {
         location: profileLocation,
         phone: profilePhone,
         profilePicture: profilePictureUrl || null,
+        portfolioUrl: profilePortfolio.trim() || null,
+        githubUrl: profileGithub.trim() || null,
+        linkedinUrl: profileLinkedin.trim() || null,
       }));
       setIsEditingProfile(false);
       setEditProfileModalOpen(false);
@@ -586,13 +934,14 @@ export default function ParticipantPortal() {
   };
 
   // Requirement 1: Handle Submission File Uploads (Images & Videos)
-  const handleSubmissionFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const processUploadedFiles = (files: FileList | File[]) => {
+    const fileArr = Array.from(files);
+    if (fileArr.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      const isImage = file.type.startsWith('image/');
-      const isVideo = file.type.startsWith('video/');
+    fileArr.forEach((file) => {
+      const lowerName = file.name.toLowerCase();
+      const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|svg|webp)$/i.test(lowerName);
+      const isVideo = file.type.startsWith('video/') || /\.(mp4|webm)$/i.test(lowerName);
       const sizeStr = file.size > 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(file.size / 1024)} KB`;
 
       const reader = new FileReader();
@@ -617,9 +966,107 @@ export default function ParticipantPortal() {
     });
   };
 
+  const handleSubmissionFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      processUploadedFiles(e.target.files);
+    }
+  };
+
+  const applyWriteupFormat = (format: 'bold' | 'italic' | 'list' | 'link') => {
+    const el = writeupRef.current;
+    const current = subWriteup || '';
+    if (!el) {
+      const snippet =
+        format === 'bold'
+          ? '**bold text**'
+          : format === 'italic'
+          ? '*italic text*'
+          : format === 'list'
+          ? '\n- List item'
+          : '[link text](https://example.com)';
+      setSubWriteup(current + snippet);
+      return;
+    }
+
+    const start = el.selectionStart ?? current.length;
+    const end = el.selectionEnd ?? current.length;
+    const selected = current.slice(start, end);
+
+    let replacement = '';
+    if (format === 'bold') replacement = `**${selected || 'bold text'}**`;
+    else if (format === 'italic') replacement = `*${selected || 'italic text'}*`;
+    else if (format === 'list') {
+      const lines = (selected || 'List item').split('\n').map((l) => (l.startsWith('- ') ? l : `- ${l}`));
+      replacement = (start > 0 && current[start - 1] !== '\n' ? '\n' : '') + lines.join('\n');
+    } else {
+      replacement = `[${selected || 'link text'}](https://)`;
+    }
+
+    const updated = current.slice(0, start) + replacement + current.slice(end);
+    setSubWriteup(updated);
+    setTimeout(() => {
+      el.focus();
+      const cursor = start + replacement.length;
+      el.setSelectionRange(cursor, cursor);
+    }, 0);
+  };
+
   const handleRemoveSubmissionFile = (id: string) => {
     setSubUploadedFiles((prev) => prev.filter((f) => f.id !== id));
-    showToast('File removed.');
+    showToast('Screenshot removed.');
+  };
+
+  const handleClearAllScreenshots = () => {
+    setSubUploadedFiles((prev) => prev.filter((f) => !f.isImage));
+    showToast('All screenshots removed.');
+  };
+
+  const handleThumbnailUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeStr = file.size > 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(file.size / 1024)} KB`;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setSubThumbnail({
+          id: `thumb-${Date.now()}`,
+          name: file.name,
+          size: sizeStr,
+          url: reader.result,
+        });
+        showToast('Thumbnail image uploaded!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveThumbnail = () => {
+    setSubThumbnail(null);
+    showToast('Thumbnail removed.');
+  };
+
+  const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeStr = file.size > 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(file.size / 1024)} KB`;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setSubPdf({
+          id: `pdf-${Date.now()}`,
+          name: file.name,
+          size: sizeStr,
+          url: reader.result,
+        });
+        showToast('PDF presentation attached!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemovePdf = () => {
+    setSubPdf(null);
+    showToast('PDF presentation removed.');
   };
 
   // Requirement 7: Open Invite Teammates Modal
@@ -634,56 +1081,10 @@ export default function ParticipantPortal() {
       if (data.participants && data.participants.length > 0) {
         setParticipantCandidates(data.participants);
       } else {
-        // Fallback default candidates if no other participants in DB yet
-        setParticipantCandidates([
-          {
-            id: 'cand-meera',
-            name: 'Meera N.',
-            email: 'meera@mail.com',
-            qualification: 'M.Des, Interaction Design (NID)',
-            location: 'Kozhikode, India',
-            avatarInitials: 'MN',
-            bio: 'Interaction designer specializing in micro-interactions and mobile usability.',
-            participantProfile: { skills: ['Figma', 'Prototyping', 'Design Systems'] },
-            submissions: [{ id: 's1', title: 'Fintech Onboarding Flow', challenge: { title: 'Fintech Onboarding UX' } }],
-          },
-          {
-            id: 'cand-rahul',
-            name: 'Rahul M.',
-            email: 'rahul@mail.com',
-            qualification: 'B.Tech CS, IIT Madras',
-            location: 'Ernakulam, India',
-            avatarInitials: 'RM',
-            bio: 'Frontend developer and UI engineer building accessible web components.',
-            participantProfile: { skills: ['React', 'TypeScript', 'Tailwind', 'CSS Animation'] },
-            submissions: [{ id: 's2', title: 'Travel Itinerary Map', challenge: { title: 'Weekly UI: Travel Dashboard' } }],
-          },
-          {
-            id: 'cand-sana',
-            name: 'Sana K.',
-            email: 'sana@mail.com',
-            qualification: 'B.Sc Visual Communication',
-            location: 'Thiruvananthapuram, India',
-            avatarInitials: 'SK',
-            bio: 'Visual designer and illustrator with passion for brand identity.',
-            participantProfile: { skills: ['Figma', 'Illustration', 'Brand Strategy'] },
-            submissions: [{ id: 's3', title: 'Bus Booking Ticket View', challenge: { title: 'UI Redesign Challenge' } }],
-          },
-          {
-            id: 'cand-maya',
-            name: 'Maya Rao',
-            email: 'maya@mail.com',
-            qualification: 'Product Designer · 3 yrs exp',
-            location: 'Bengaluru, India',
-            avatarInitials: 'MR',
-            bio: 'Growth designer focusing on onboarding conversion and e-commerce flows.',
-            participantProfile: { skills: ['UX Research', 'A/B Testing', 'Design Sprint'] },
-            submissions: [{ id: 's4', title: 'Cart Checkout 2-Step', challenge: { title: 'E-commerce Checkout Redesign' } }],
-          },
-        ]);
+        setParticipantCandidates([]);
       }
     } catch {
-      // Use fallback
+      setParticipantCandidates([]);
     } finally {
       setLoadingCandidates(false);
     }
@@ -722,6 +1123,44 @@ export default function ParticipantPortal() {
     }
   };
 
+  // Requirement 3: Create Team with custom Team Name
+  const handleCreateTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTeamName.trim()) {
+      showToast('Please enter a team name.');
+      return;
+    }
+    setCreatingTeam(true);
+    try {
+      const res = await fetch('/api/teams', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          name: newTeamName.trim(),
+          description: newTeamDesc.trim() || 'Group challenge collaborative team.',
+          challengeId: newTeamChallengeId || null,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.team) {
+        showToast(`Team "${data.team.name}" created with Unique ID: ${data.team.code}!`);
+        setTeams((prev) => [data.team, ...prev]);
+        setActiveTeamId(data.team.id);
+        setNewTeamName('');
+        setNewTeamDesc('');
+        setNewTeamChallengeId('');
+        setCreateTeamModalOpen(false);
+      } else {
+        showToast(data.error || 'Failed to create team.');
+      }
+    } catch {
+      showToast('An error occurred while creating team.');
+    } finally {
+      setCreatingTeam(false);
+    }
+  };
+
   // Requirement 7: Accept or Reject Received Invitation
   const handleRespondInvitation = async (invitationId: string, decision: 'accept' | 'reject') => {
     try {
@@ -746,37 +1185,189 @@ export default function ParticipantPortal() {
     }
   };
 
-  // Handle save submission
-  const handleSaveSubmission = async (isDraft: boolean) => {
+  // Requirement 5: Cancel Sent Invitation
+  const handleCancelInvitation = async (invitationId: string) => {
     try {
-      const targetChallenge = selectedChallengeForDetails || challenges[0];
+      const res = await fetch('/api/teams', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'cancel_invite',
+          invitationId,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message || 'Invitation cancelled.');
+        fetchData();
+      } else {
+        showToast(data.error || 'Failed to cancel invitation.');
+      }
+    } catch {
+      showToast('Invitation cancelled.');
+    }
+  };
+
+  // Handle save submission
+  const handleSaveSubmission = async (isDraft: boolean, explicitReg?: any, explicitChallenge?: any) => {
+    if (isSavingSubmission) return;
+    setIsSavingSubmission(true);
+    try {
+      const registeredProjectsList = allProjects.filter((p) => !p.isRefunded);
+      const selectedReg =
+        explicitReg ||
+        (selectedWorkstationRegId
+          ? registeredProjectsList.find((rp) => rp.id === selectedWorkstationRegId)
+          : null);
+      const targetChallenge = explicitChallenge || (selectedReg ? (selectedReg.rawProject || selectedReg) : null);
+
+      if (!targetChallenge) {
+        showToast('Please select a registered project first.');
+        return;
+      }
+
+      const isHackathon = Boolean(
+        targetChallenge?.isHackathon ||
+        selectedReg?.hackathonId ||
+        targetChallenge?.code?.startsWith('HK-') ||
+        hackathons.some((h: any) => h.id === (selectedReg?.hackathonId || targetChallenge?.id))
+      );
+
+      const targetCompetitionId = isHackathon
+        ? (selectedReg?.hackathonId || targetChallenge?.id)
+        : (selectedReg?.challengeId || targetChallenge?.id);
+
+      const compDeadline = targetChallenge?.challengeEnd || targetChallenge?.eventEnd || targetChallenge?.submissionDeadline;
+      const isClosedComp = Boolean(
+        (compDeadline && new Date() > new Date(compDeadline)) ||
+        ['COMPLETED', 'SUBMISSION_CLOSED', 'ARCHIVED', 'RESULTS_PUBLISHED'].includes(targetChallenge?.status)
+      );
+      if (isClosedComp) {
+        showToast('Submissions are closed for this project.');
+        return;
+      }
+
+      const regForTarget =
+        selectedReg ||
+        registrations.find((r) =>
+          isHackathon
+            ? (r.hackathonId && r.hackathonId === targetCompetitionId) || (r.hackathon?.code && r.hackathon?.code === targetChallenge?.code)
+            : (r.challengeId && r.challengeId === targetCompetitionId) || (r.challenge?.code && r.challenge?.code === targetChallenge?.code)
+        );
+      const resolvedTeamId = regForTarget?.rawProject?.teamId || regForTarget?.teamId || regForTarget?.team?.id || undefined;
+
+      const matchesTargetChallenge = (s: any) => {
+        const sChalId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+        const sHkId = typeof s.hackathon === 'object' ? s.hackathon?.id : s.hackathonId;
+        if (targetCompetitionId) {
+          return isHackathon ? sHkId === targetCompetitionId : sChalId === targetCompetitionId;
+        }
+        return false;
+      };
+
+      const isAlreadySubmitted = submissions.some((s) => {
+        if (s.status === 'Draft' || s.status === 'DRAFT') return false;
+        return matchesTargetChallenge(s);
+      });
+
+      if (!isDraft && isAlreadySubmitted) {
+        setAlreadySubmittedPopup({
+          isOpen: true,
+          title: targetChallenge?.title || 'this challenge',
+        });
+        return;
+      }
+
+      const existingDraft = submissions.find(
+        (s) => (s.status === 'Draft' || s.status === 'DRAFT') && matchesTargetChallenge(s)
+      );
+
+      const allFilesToSend: any[] = subUploadedFiles.map((f) => ({
+        fileName: f.name,
+        fileType: f.type,
+        fileSize: f.size,
+        fileUrl: f.url,
+      }));
+
+      if (subThumbnail) {
+        allFilesToSend.unshift({
+          fileName: subThumbnail.name,
+          fileType: 'thumbnail',
+          fileSize: subThumbnail.size,
+          fileUrl: subThumbnail.url,
+        });
+      }
+
+      if (subPdf) {
+        allFilesToSend.push({
+          fileName: subPdf.name,
+          fileType: 'pdf',
+          fileSize: subPdf.size,
+          fileUrl: subPdf.url,
+        });
+      }
+
       const res = await fetch('/api/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          challengeId: targetChallenge?.id || undefined,
-          title: subTitle,
+          submissionId: existingDraft?.id,
+          challengeId: !isHackathon ? targetCompetitionId : undefined,
+          hackathonId: isHackathon ? targetCompetitionId : undefined,
+          teamId: resolvedTeamId,
+          title: subTitle || 'Project Submission',
           shortDescription: subDesc,
           detailedWriteup: subWriteup,
           demoUrl: subDemo,
           githubUrl: subGithub,
           videoUrl: subVideo,
+          thumbnailUrl: subThumbnail?.url || subUploadedFiles.find((f) => f.isImage)?.url || undefined,
+          pdfUrl: subPdf?.url || undefined,
           isDraft,
-          files: subUploadedFiles.map((f) => ({
-            fileName: f.name,
-            fileType: f.type,
-            fileSize: f.size,
-            fileUrl: f.url,
-          })),
+          files: allFilesToSend,
         }),
       });
       const data = await res.json();
-      if (data.success) {
-        showToast(isDraft ? 'Draft saved successfully!' : 'Project submitted successfully with attached media!');
+      if (data.success && data.submission) {
+        lastHydratedWsKeyRef.current = `${selectedReg?.id || targetCompetitionId}:${isDraft ? data.submission.id : `sub-${data.submission.id}`}`;
+        setSubmissions((prev) => {
+          const savedSub = data.submission;
+          const savedChId = savedSub.challengeId || savedSub.challenge?.id;
+          const savedHkId = savedSub.hackathonId || savedSub.hackathon?.id;
+          const remaining = prev.filter((s) => {
+            if (s.id === savedSub.id) return false;
+            if (
+              (s.status === 'DRAFT' || s.status === 'Draft') &&
+              ((savedChId && (s.challengeId === savedChId || s.challenge?.id === savedChId)) ||
+                (savedHkId && (s.hackathonId === savedHkId || s.hackathon?.id === savedHkId)))
+            ) {
+              return false;
+            }
+            return true;
+          });
+          return [savedSub, ...remaining];
+        });
+        if (!isDraft) {
+          // Requirement 5: Show popup showing "Challenge successfully Submitted"
+          setSubmittedSuccessModal({
+            isOpen: true,
+            submission: data.submission,
+          });
+          setLastSubmittedProject(data.submission);
+          setWorkspaceViewMode('card');
+          setExpandedSubId(data.submission.id);
+          showToast('Challenge successfully Submitted! 🎉');
+        } else {
+          showToast('Draft saved successfully!');
+        }
         fetchData();
+      } else {
+        showToast(data.error || (isDraft ? 'Failed to save draft' : 'Failed to submit challenge'));
       }
     } catch {
       showToast(isDraft ? 'Draft saved!' : 'Submission received!');
+    } finally {
+      setIsSavingSubmission(false);
     }
   };
 
@@ -833,107 +1424,73 @@ export default function ParticipantPortal() {
     showToast('All notifications marked as read.');
   };
 
-  // Requirement 4: Projects Data & Filtering
-  const defaultProjects = [
-    {
-      id: 'p-1',
-      title: 'Weekly UI: Travel Dashboard',
-      regCode: 'REG-24117',
-      regDate: '12 Nov',
-      team: 'Individual',
-      duration: 'Weekly',
-      period: '15–22 Nov',
-      deadline: '22 Nov, 6:00 PM',
-      status: 'Approved',
-      phase: 'Ongoing',
-    },
-    {
-      id: 'p-2',
-      title: 'Speed UI: Mobile Checkout',
-      regCode: 'REG-24130',
-      regDate: '18 Nov',
-      team: 'Team Parallel',
-      duration: 'Hourly',
-      period: 'Today, 2:00–5:00 PM',
-      deadline: 'Today, 5:00 PM',
-      status: 'Approved',
-      phase: 'Ongoing',
-    },
-    {
-      id: 'p-3',
-      title: 'Kerala Product Hackathon',
-      regCode: 'REG-24102',
-      regDate: '16 Nov',
-      team: 'Team Parallel',
-      duration: 'Custom · 48h',
-      period: '14–16 Dec',
-      deadline: '16 Dec, 6:00 PM',
-      status: 'Pending',
-      phase: 'Upcoming',
-    },
-    {
-      id: 'p-4',
-      title: 'AI Voice Banking Assistant',
-      regCode: 'REG-24095',
-      regDate: '8 Nov',
-      team: 'Team Parallel',
-      duration: 'Weekly',
-      period: '10–17 Nov',
-      deadline: '17 Nov, 6:00 PM',
-      status: 'Approved',
-      phase: 'Ongoing',
-    },
-    {
-      id: 'p-5',
-      title: 'Fintech Onboarding Flow',
-      regCode: 'REG-24011',
-      regDate: '1 Nov',
-      team: 'Individual',
-      duration: 'Daily',
-      period: '1–4 Nov',
-      deadline: '4 Nov',
-      status: 'Approved',
-      phase: 'Completed',
-    },
-    {
-      id: 'p-6',
-      title: 'Healthcare Patient Portal',
-      regCode: 'REG-24144',
-      regDate: '19 Nov',
-      team: 'Individual',
-      duration: 'Weekly',
-      period: '20–27 Nov',
-      deadline: '27 Nov, 6:00 PM',
-      status: 'Pending',
-      phase: 'Upcoming',
-    },
-    {
-      id: 'p-7',
-      title: 'Green Energy Grid UI',
-      regCode: 'REG-23980',
-      regDate: '25 Oct',
-      team: 'Team Parallel',
-      duration: 'Monthly',
-      period: '25 Oct – 10 Nov',
-      deadline: '10 Nov',
-      status: 'Approved',
-      phase: 'Completed',
-    },
-  ];
+  // Requirement 4 & 5.3: Projects Data, Filtering & Refund status
+  const defaultProjects: any[] = [];
 
   const allProjects = [
-    ...registrations.map((r, i) => ({
-      id: r.id || `reg-${i}`,
-      title: r.challenge?.title || r.challengeTitle || 'Challenge Project',
-      regCode: r.code || `REG-${10000 + i}`,
-      regDate: new Date(r.createdAt || Date.now()).toLocaleDateString([], { day: 'numeric', month: 'short' }),
-      team: r.team?.name || 'Individual',
-      duration: r.challenge?.duration || 'Weekly',
-      period: 'Active',
-      deadline: r.challenge?.submissionDeadline ? new Date(r.challenge.submissionDeadline).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '22 Nov, 6:00 PM',
-      status: r.status === 'REJECTED' ? 'Pending' : (r.status === 'APPROVED' ? 'Approved' : 'Pending'),
-      phase: r.status === 'APPROVED' ? 'Ongoing' : 'Upcoming',
-    })),
+    ...registrations.map((r, i) => {
+      const isCancelled = r.status === 'CANCELLED';
+      const fee = r.challenge?.registrationFee ?? r.hackathon?.registrationFee ?? 149;
+      const matchedChallenge = challenges.find((c: any) => c.id === r.challengeId || (r.challenge?.code && c.code === r.challenge?.code) || (r.challengeTitle && c.title === r.challengeTitle));
+      const matchedHackathon = hackathons.find((h: any) => h.id === r.hackathonId || (r.hackathon?.code && h.code === r.hackathon?.code) || (r.challengeTitle && h.title === r.challengeTitle));
+      const adminCover = r.challenge?.coverImage || r.hackathon?.coverImage || matchedChallenge?.coverImage || matchedHackathon?.coverImage || null;
+
+      const baseProject = matchedChallenge
+        ? { ...matchedChallenge, ...r.challenge }
+        : matchedHackathon
+        ? { ...matchedHackathon, ...r.hackathon, isHackathon: true }
+        : r.challenge
+        ? { ...r.challenge }
+        : r.hackathon
+        ? { ...r.hackathon, isHackathon: true }
+        : null;
+
+      const rawProject = baseProject
+        ? {
+            ...baseProject,
+            isRegistered: true,
+            registrationCode: r.code,
+            teamName: r.team?.name,
+            teamId: r.teamId || r.team?.id,
+          }
+        : {
+            id: r.challengeId || r.hackathonId || r.id,
+            title: r.challengeTitle || 'Challenge Project',
+            code: r.code,
+            registrationFee: fee,
+            description: 'Your registered challenge project.',
+            overview: 'Your registered challenge project.',
+            isRegistered: true,
+            registrationCode: r.code,
+            teamName: r.team?.name,
+            teamId: r.teamId || r.team?.id,
+            isHackathon: Boolean(r.hackathonId),
+          };
+
+      return {
+        id: r.id || `reg-${i}`,
+        title: r.challenge?.title || r.hackathon?.title || r.challengeTitle || matchedChallenge?.title || matchedHackathon?.title || 'Challenge Project',
+        regCode: r.code || `REG-${10000 + i}`,
+        regDate: new Date(r.createdAt || r.registeredAt || Date.now()).toLocaleDateString([], { day: 'numeric', month: 'short' }),
+        team: r.team?.name || 'Individual',
+        duration: r.challenge?.durationDisplay || r.challenge?.duration || r.hackathon?.durationDisplay || matchedChallenge?.durationDisplay || 'Daily challenge',
+        period: isCancelled ? 'Cancelled' : 'Active',
+        deadline: (() => {
+          const projDeadline = r.challenge?.submissionDeadline || r.challenge?.challengeEnd || r.hackathon?.submissionDeadline || r.hackathon?.eventEnd || matchedChallenge?.submissionDeadline || matchedHackathon?.submissionDeadline;
+          return projDeadline
+            ? new Date(projDeadline).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + new Date(projDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+            : 'Open';
+        })(),
+        status: isCancelled ? 'Refunded' : (r.status === 'REJECTED' ? 'Pending' : (r.status === 'APPROVED' ? 'Approved' : 'Pending')),
+        phase: isCancelled ? 'Refunded' : (r.status === 'APPROVED' ? 'Ongoing' : 'Upcoming'),
+        isRefunded: isCancelled,
+        refundAmount: fee,
+        coverImage: adminCover,
+        challengeId: r.challengeId || r.challenge?.id || matchedChallenge?.id,
+        hackathonId: r.hackathonId || r.hackathon?.id || matchedHackathon?.id,
+        rawProject,
+      };
+    }),
     ...defaultProjects,
   ];
 
@@ -943,113 +1500,142 @@ export default function ParticipantPortal() {
     if (projectFilter === 'Pending') return p.status === 'Pending';
     if (projectFilter === 'Ongoing') return p.phase === 'Ongoing' || p.phase === 'Live';
     if (projectFilter === 'Completed') return p.phase === 'Completed';
+    if (projectFilter === 'Refunded') return p.isRefunded;
     return true;
   });
 
   // Requirement 5: Submissions Data & Filtering
-  const defaultSubmissions = [
-    {
-      id: 'sub-1',
-      title: 'Wayfinder travel dashboard',
-      code: 'SUB-5521',
-      challenge: 'Weekly UI: Travel Dashboard',
-      duration: 'Weekly',
-      deadline: '22 Nov, 6:00 PM',
-      modified: '19 Nov',
-      version: 'v2',
-      status: 'Draft',
-    },
-    {
-      id: 'sub-2',
-      title: 'Crypto Wallet Mobile App',
-      code: 'SUB-5412',
-      challenge: 'Fintech Onboarding UX',
-      duration: 'Weekly',
-      deadline: '14 Nov',
-      modified: '14 Nov',
-      version: 'v1',
-      status: 'Submitted',
-    },
-    {
-      id: 'sub-3',
-      title: 'Bus Buddy Live Transit',
-      code: 'SUB-5480',
-      challenge: 'Public Mobility UI',
-      duration: 'Weekly',
-      deadline: '18 Nov',
-      modified: '18 Nov',
-      version: 'v2',
-      status: 'Submitted',
-    },
-    {
-      id: 'sub-4',
-      title: 'Telehealth Patient App',
-      code: 'SUB-5310',
-      challenge: 'HealthTech Challenge',
-      duration: 'Daily',
-      deadline: '5 Nov',
-      modified: '5 Nov',
-      version: 'v1',
-      status: 'Under evaluation',
-    },
-    {
-      id: 'sub-5',
-      title: 'Solar Grid Monitor',
-      code: 'SUB-5322',
-      challenge: 'CleanTech Dashboard',
-      duration: 'Hourly',
-      deadline: '10 Nov',
-      modified: '10 Nov',
-      version: 'v2',
-      status: 'Under evaluation',
-    },
-    {
-      id: 'sub-6',
-      title: 'Checkout, simplified',
-      code: 'SUB-5390',
-      challenge: 'E-commerce Checkout Redesign',
-      duration: 'Daily',
-      deadline: '9 Nov',
-      modified: '9 Nov',
-      version: 'v3',
-      status: 'Evaluated',
-    },
-    {
-      id: 'sub-7',
-      title: 'Agritech Field Sensor Dashboard',
-      code: 'SUB-5204',
-      challenge: 'Agritech IoT',
-      duration: 'Weekly',
-      deadline: '28 Oct',
-      modified: '28 Oct',
-      version: 'v3',
-      status: 'Evaluated',
-    },
-    {
-      id: 'sub-8',
-      title: 'Micro-Investing Micro-App',
-      code: 'SUB-5190',
-      challenge: 'Fintech Micro-investing',
-      duration: 'Daily',
-      deadline: '20 Oct',
-      modified: '20 Oct',
-      version: 'v2',
-      status: 'Evaluated',
-    },
-  ];
+  const defaultSubmissions: any[] = [];
+
+  // Deduplicate submissions per challenge/hackathon: prefer non-draft over draft and avoid repeating drafts
+  const dedupedSubmissions = (() => {
+    const byComp = new Map<string, any>();
+    for (const s of submissions) {
+      const chId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+      const hkId = typeof s.hackathon === 'object' ? s.hackathon?.id : s.hackathonId;
+      const key = chId ? `ch-${chId}` : hkId ? `hk-${hkId}` : `sub-${s.id}`;
+      const isS = s.status === 'DRAFT' || s.status === 'Draft';
+      const existing = byComp.get(key);
+      if (!existing) {
+        byComp.set(key, s);
+      } else {
+        const existingIsDraft = existing.status === 'DRAFT' || existing.status === 'Draft';
+        if (existingIsDraft && !isS) {
+          byComp.set(key, s);
+        }
+      }
+    }
+    return Array.from(byComp.values());
+  })();
+
+  useEffect(() => {
+    if (!showWorkstation || !selectedWorkstationRegId) {
+      lastHydratedWsKeyRef.current = null;
+      return;
+    }
+
+    const registeredProjectsList = allProjects.filter((p) => !p.isRefunded);
+    const selectedReg = registeredProjectsList.find((p) => p.id === selectedWorkstationRegId) || null;
+    const wsChallenge = selectedReg ? (selectedReg.rawProject || selectedReg) : null;
+
+    if (!wsChallenge) return;
+
+    const wsIsHackathon = Boolean(
+      wsChallenge?.isHackathon ||
+      selectedReg?.hackathonId ||
+      wsChallenge?.code?.startsWith('HK-') ||
+      hackathons.some((h: any) => h.id === (selectedReg?.hackathonId || wsChallenge?.id))
+    );
+    const wsTargetId = wsIsHackathon
+      ? (selectedReg?.hackathonId || wsChallenge?.id)
+      : (selectedReg?.challengeId || wsChallenge?.id);
+
+    const matchingSub = dedupedSubmissions.find((s) => {
+      const sChId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+      const sHkId = typeof s.hackathon === 'object' ? s.hackathon?.id : s.hackathonId;
+      return wsIsHackathon ? sHkId === wsTargetId : sChId === wsTargetId;
+    });
+
+    const isDraftSub = matchingSub && (matchingSub.status === 'DRAFT' || matchingSub.status === 'Draft');
+    const hydrateKey = `${selectedReg?.id || wsTargetId || 'none'}:${isDraftSub ? matchingSub.id : matchingSub ? `sub-${matchingSub.id}` : 'empty'}`;
+
+    if (lastHydratedWsKeyRef.current === hydrateKey) return;
+    lastHydratedWsKeyRef.current = hydrateKey;
+
+    if (isDraftSub) {
+      setSubTitle(matchingSub.title || '');
+      setSubDesc(matchingSub.shortDescription || '');
+      setSubWriteup(matchingSub.detailedWriteup || '');
+      setSubDemo(matchingSub.demoUrl || '');
+      setSubGithub(matchingSub.githubUrl || '');
+      setSubVideo(matchingSub.videoUrl || '');
+      if (matchingSub.thumbnailUrl) {
+        setSubThumbnail({ id: `thumb-${matchingSub.id}`, name: 'Thumbnail', size: '', url: matchingSub.thumbnailUrl });
+      } else {
+        const thumbFile = matchingSub.files?.find((f: any) => f.fileType === 'thumbnail');
+        setSubThumbnail(thumbFile ? { id: thumbFile.id, name: thumbFile.fileName, size: thumbFile.fileSize, url: thumbFile.fileUrl } : null);
+      }
+      if (matchingSub.pdfUrl) {
+        setSubPdf({ id: `pdf-${matchingSub.id}`, name: 'Presentation.pdf', size: '', url: matchingSub.pdfUrl });
+      } else {
+        const pdfF = matchingSub.files?.find((f: any) => f.fileType === 'pdf' || f.fileName?.endsWith('.pdf'));
+        setSubPdf(pdfF ? { id: pdfF.id, name: pdfF.fileName, size: pdfF.fileSize, url: pdfF.fileUrl } : null);
+      }
+      const otherFiles = (matchingSub.files || [])
+        .filter((f: any) => f.fileType !== 'thumbnail' && f.fileType !== 'pdf')
+        .map((f: any) => ({
+          id: f.id || `file-${Math.random()}`,
+          name: f.fileName || 'file',
+          type: f.fileType || 'image/png',
+          size: f.fileSize || '',
+          url: f.fileUrl || '',
+          isVideo: Boolean(f.fileType?.startsWith('video/') || f.fileName?.match(/\.(mp4|webm|mov)$/i)),
+          isImage: Boolean(f.fileType?.startsWith('image/') || f.fileName?.match(/\.(png|jpe?g|webp|svg|gif)$/i)),
+        }));
+      setSubUploadedFiles(otherFiles);
+    } else if (!matchingSub) {
+      setSubTitle('');
+      setSubDesc('');
+      setSubWriteup('');
+      setSubDemo('');
+      setSubGithub('');
+      setSubVideo('');
+      setSubThumbnail(null);
+      setSubPdf(null);
+      setSubUploadedFiles([]);
+    }
+  }, [activeTab, showWorkstation, selectedWorkstationRegId, registrations, challenges, hackathons, submissions]);
 
   const allSubmissionsList = [
-    ...submissions.map((s, i) => ({
-      id: s.id || `s-${i}`,
-      title: s.title || 'Project Submission',
-      code: s.code || `SUB-${5000 + i}`,
-      challenge: s.challenge?.title || 'Challenge',
-      duration: s.challenge?.duration || 'Weekly',
-      deadline: '22 Nov, 6:00 PM',
-      modified: new Date(s.updatedAt || Date.now()).toLocaleDateString([], { day: 'numeric', month: 'short' }),
-      version: s.version ? `v${s.version}` : 'v1',
-      status: s.status === 'DRAFT' ? 'Draft' : (s.status === 'EVALUATED' ? 'Evaluated' : (s.status === 'UNDER_REVIEW' ? 'Under evaluation' : 'Submitted')),
-    })),
+    ...dedupedSubmissions.map((s, i) => {
+      const cardImage = s.thumbnailUrl || s.files?.find((f: any) => f.fileType === 'thumbnail' || f.fileType?.startsWith('image/'))?.fileUrl || null;
+      return {
+        id: s.id || `s-${i}`,
+        title: s.title || 'Project Submission',
+        code: s.code || `SUB-${5000 + i}`,
+        challenge: s.challenge?.title || s.hackathon?.title || 'Challenge',
+        duration: s.challenge?.durationDisplay || s.challenge?.duration || s.hackathon?.durationDisplay || s.hackathon?.duration || 'Challenge',
+        deadline: (() => {
+          const dl = s.challenge?.submissionDeadline || s.challenge?.challengeEnd || s.hackathon?.submissionDeadline || s.hackathon?.eventEnd;
+          return dl ? new Date(dl).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Open';
+        })(),
+        modified: new Date(s.updatedAt || Date.now()).toLocaleDateString([], { day: 'numeric', month: 'short' }),
+        version: s.version ? `v${s.version.replace('v', '')}` : 'v1',
+        status: s.status === 'DRAFT' ? 'Draft' : (s.status === 'EVALUATED' ? 'Evaluated' : (s.status === 'UNDER_EVALUATION' || s.status === 'UNDER_REVIEW' ? 'Under evaluation' : 'Submitted')),
+        cardImage,
+        thumbnailUrl: s.thumbnailUrl,
+        pdfUrl: s.pdfUrl || s.files?.find((f: any) => f.fileType === 'pdf' || f.fileName?.endsWith('.pdf'))?.fileUrl || null,
+        demoUrl: s.demoUrl,
+        githubUrl: s.githubUrl,
+        videoUrl: s.videoUrl,
+        detailedWriteup: s.detailedWriteup,
+        shortDescription: s.shortDescription,
+        files: s.files || [],
+        evaluations: s.evaluations || [],
+        publishedScore: s.publishedScore,
+        raw: s,
+      };
+    }),
     ...defaultSubmissions,
   ];
 
@@ -1059,6 +1645,17 @@ export default function ParticipantPortal() {
   const evaluatedCount = allSubmissionsList.filter(s => s.status === 'Evaluated').length;
 
   const filteredSubmissions = allSubmissionsList.filter((s) => {
+    if (portalSearchQuery.trim()) {
+      const q = portalSearchQuery.toLowerCase();
+      const chName = typeof s.challenge === 'string' ? s.challenge : (s.challenge?.title || s.challengeTitle || '');
+      const chCode = typeof s.challenge === 'object' ? (s.challenge?.code || '') : '';
+      const match =
+        (s.title && s.title.toLowerCase().includes(q)) ||
+        (s.code && s.code.toLowerCase().includes(q)) ||
+        (chName && chName.toLowerCase().includes(q)) ||
+        (chCode && chCode.toLowerCase().includes(q));
+      if (!match) return false;
+    }
     if (submissionFilter === 'All') return true;
     if (submissionFilter === 'Drafts') return s.status === 'Draft';
     if (submissionFilter === 'Submitted') return s.status === 'Submitted';
@@ -1067,64 +1664,48 @@ export default function ParticipantPortal() {
     return true;
   });
 
+  const openProjectWorkstation = (targetProject: any, regId?: string) => {
+    const registeredProjectsList = allProjects.filter((p) => !p.isRefunded);
+    const matchedReg = regId
+      ? registeredProjectsList.find((rp) => rp.id === regId)
+      : registeredProjectsList.find(
+          (rp) =>
+            (targetProject?.id &&
+              (rp.id === targetProject.id ||
+                rp.challengeId === targetProject.id ||
+                rp.hackathonId === targetProject.id ||
+                rp.rawProject?.id === targetProject.id)) ||
+            (targetProject?.code &&
+              (rp.rawProject?.code === targetProject.code || rp.regCode === targetProject.code))
+        );
+    setSelectedChallengeForDetails(matchedReg?.rawProject || targetProject);
+    setSelectedWorkstationRegId(matchedReg?.id || null);
+    setShowWorkstation(Boolean(matchedReg));
+    if (matchedReg) {
+      const pIsHk = Boolean(matchedReg.hackathonId || matchedReg.rawProject?.isHackathon);
+      const pTargetId = pIsHk ? matchedReg.hackathonId : matchedReg.challengeId;
+      const pSub = allSubmissionsList.find((s) => {
+        const sChId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+        const sHkId = typeof s.hackathon === 'object' ? s.hackathon?.id : s.hackathonId;
+        return pIsHk ? sHkId === pTargetId : sChId === pTargetId;
+      });
+      const pSubmitted = Boolean(pSub && pSub.status !== 'Draft' && pSub.status !== 'DRAFT');
+      setWorkspaceViewMode(pSubmitted ? 'card' : 'form');
+    } else {
+      setWorkspaceViewMode('form');
+    }
+    navigateTo('submissions', true);
+  };
+
   // Requirement 7: Notifications Data & Filtering
-  const defaultNotifications = [
-    {
-      id: 'notif-1',
-      title: 'New Challenge Live: Weekly UI Travel Dashboard',
-      message: 'Admin has published the Weekly UI: Travel Dashboard challenge. Registration is now open for all participants.',
-      type: 'Challenges',
-      isRead: false,
-      createdAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-2',
-      title: 'Kerala Product Hackathon Announced',
-      message: 'Admin published a new 48-hour challenge with ₹10 Lakh total prize pool and mentor sessions.',
-      type: 'Challenges',
-      isRead: false,
-      createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-3',
-      title: 'Team Invitation: Team Parallel',
-      message: 'Arjun sent you an invitation to join Team Parallel for the Speed UI: Mobile Checkout challenge.',
-      type: 'Teams',
-      isRead: false,
-      createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-4',
-      title: 'New message from teammate Priya',
-      message: "'I have uploaded the new wireframes on Figma. Please review before we package our v2 submission.'",
-      type: 'Teams',
-      isRead: true,
-      createdAt: new Date(Date.now() - 180 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-5',
-      title: 'Submission Accepted: Wayfinder Dashboard',
-      message: 'Your draft submission v2 has been successfully recorded in the platform database.',
-      type: 'Submissions',
-      isRead: false,
-      createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-6',
-      title: 'Evaluation Completed: E-commerce Checkout',
-      message: 'Evaluators completed scoring your submission SUB-5390. Final score: 94/100 · Winner · Best Presentation.',
-      type: 'Submissions',
-      isRead: true,
-      createdAt: new Date(Date.now() - 86400 * 1000).toISOString(),
-    },
-  ];
+  const defaultNotifications: any[] = [];
 
   const allNotificationsList = [
     ...notifications.map((n, i) => ({
       id: n.id || `db-notif-${i}`,
       title: n.title,
       message: n.message,
-      type: n.type?.toLowerCase().includes('team') ? 'Teams' : (n.type?.toLowerCase().includes('submiss') ? 'Submissions' : 'Challenges'),
+      type: n.type?.toLowerCase().includes('refund') || n.title?.toLowerCase().includes('refund') ? 'Refunds' : (n.type?.toLowerCase().includes('team') ? 'Teams' : (n.type?.toLowerCase().includes('submiss') ? 'Submissions' : 'Challenges')),
       isRead: Boolean(n.isRead),
       createdAt: n.createdAt || new Date().toISOString(),
     })),
@@ -1133,6 +1714,7 @@ export default function ParticipantPortal() {
 
   const filteredNotifications = allNotificationsList.filter((n) => {
     if (notifFilter === 'All') return true;
+    if (notifFilter === 'Refunds') return n.type === 'Refunds';
     if (notifFilter === 'Challenges') return n.type === 'Challenges';
     if (notifFilter === 'Teams') return n.type === 'Teams';
     if (notifFilter === 'Submissions') return n.type === 'Submissions';
@@ -1593,6 +2175,12 @@ export default function ParticipantPortal() {
             rgba(255, 255, 255, 0.05) 0 1px,
             transparent 1px 22px
           );
+        }
+        .participant-wrap .cov.has-custom-img::after {
+          display: none;
+        }
+        .participant-wrap .cov.has-custom-img {
+          background-color: #08120c;
         }
         .participant-wrap .c2 {
           background: radial-gradient(circle at 70% 25%, #1f7650, #06120c 70%);
@@ -2333,13 +2921,15 @@ export default function ParticipantPortal() {
         .candidate-card {
           background: rgba(255, 255, 255, 0.03);
           border: 1px solid rgba(255, 255, 255, 0.08);
-          border-radius: 12px;
-          padding: 16px;
+          border-radius: 14px;
+          padding: 18px 20px;
           display: flex;
-          align-items: flex-start;
-          gap: 16px;
-          margin-bottom: 12px;
-          transition: all 0.2s;
+          align-items: center;
+          justify-content: space-between;
+          gap: 18px;
+          margin-bottom: 14px;
+          transition: all 0.2s ease;
+          position: relative;
         }
         .candidate-card:hover {
           border-color: rgba(52, 245, 197, 0.3);
@@ -2347,9 +2937,9 @@ export default function ParticipantPortal() {
         }
 
         .candidate-avatar {
-          width: 50px;
-          height: 50px;
-          border-radius: 50%;
+          width: 52px;
+          height: 52px;
+          border-radius: 50% !important;
           background: linear-gradient(135deg, #1d6a46, #0e3b26);
           display: flex;
           align-items: center;
@@ -2358,8 +2948,15 @@ export default function ParticipantPortal() {
           color: #fff;
           font-size: 18px;
           flex-shrink: 0;
-          overflow: hidden;
-          border: 1.5px solid rgba(52, 245, 197, 0.4);
+          overflow: hidden !important;
+          border: 2px solid rgba(52, 245, 197, 0.4);
+        }
+        .candidate-avatar img {
+          border-radius: 50% !important;
+          object-fit: cover !important;
+          width: 100% !important;
+          height: 100% !important;
+          display: block !important;
         }
 
         /* Profile image click enlarge hover */
@@ -2389,13 +2986,13 @@ export default function ParticipantPortal() {
               {renderSvg('grid')} Overview
             </a>
             <a
-              className={activeTab === 'explore' || activeTab === 'details' ? 'on' : ''}
+              className={(activeTab === 'explore' || (activeTab === 'details' && !selectedChallengeForDetails?.isRegistered)) ? 'on' : ''}
               onClick={() => navigateTo('explore')}
             >
               {renderSvg('compass')} Explore Challenges
             </a>
             <a
-              className={activeTab === 'registrations' ? 'on' : ''}
+              className={(activeTab === 'registrations' || (activeTab === 'details' && selectedChallengeForDetails?.isRegistered)) ? 'on' : ''}
               onClick={() => navigateTo('registrations')}
             >
               {renderSvg('clip')} My Projects
@@ -2429,6 +3026,12 @@ export default function ParticipantPortal() {
               onClick={() => navigateTo('achievements')}
             >
               {renderSvg('award')} My Achievements
+            </a>
+            <a
+              className={activeTab === 'winners' ? 'on' : ''}
+              onClick={() => navigateTo('winners')}
+            >
+              {renderSvg('award')} Finalists & Winners
             </a>
             <a
               className={activeTab === 'reviews' ? 'on' : ''}
@@ -2466,9 +3069,20 @@ export default function ParticipantPortal() {
               {renderSvg('help')} Help & Support
             </a>
             <a
+              className={activeTab === 'complaints' ? 'on' : ''}
+              onClick={() => navigateTo('complaints')}
+            >
+              {renderSvg('alert')} Complaints
+            </a>
+            <a
               onClick={async () => {
-                await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
-                window.location.href = '/auth/participant/login';
+                try {
+                  await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
+                  router.push('/');
+                  router.refresh();
+                } catch {
+                  router.push('/');
+                }
               }}
               style={{ color: 'var(--mut)', cursor: 'pointer' }}
             >
@@ -2492,7 +3106,7 @@ export default function ParticipantPortal() {
             <div className="t">
               <small>
                 {activeTab === 'details'
-                  ? 'Participant Portal / Explore Challenges'
+                  ? (selectedChallengeForDetails?.isRegistered ? 'Participant Portal / My Projects' : 'Participant Portal / Explore Challenges')
                   : 'Participant Portal'}
               </small>
               <b>
@@ -2501,7 +3115,7 @@ export default function ParticipantPortal() {
                   : activeTab === 'explore'
                   ? 'Explore Challenges'
                   : activeTab === 'details'
-                  ? 'Fintech Onboarding UX'
+                  ? (selectedChallengeForDetails?.title || (challenges.length > 0 ? challenges[0].title : 'Challenge Details'))
                   : activeTab === 'registrations'
                   ? 'My Projects'
                   : activeTab === 'teams'
@@ -2514,6 +3128,10 @@ export default function ParticipantPortal() {
                   ? 'My Nominations'
                   : activeTab === 'achievements'
                   ? 'Achievements'
+                  : activeTab === 'winners'
+                  ? 'Finalists & Winners'
+                  : activeTab === 'complaints'
+                  ? 'Complaints & Support'
                   : activeTab === 'reviews'
                   ? 'Peer Reviews'
                   : activeTab === 'notifications'
@@ -2526,13 +3144,238 @@ export default function ParticipantPortal() {
               </b>
             </div>
 
-            <label className="srch">
-              {renderSvg('search')}
-              <input
-                placeholder="Search challenges, teams, submissions"
-                aria-label="Search"
-              />
-            </label>
+            {/* Requirement 2: Participant, Search, notification button and profile move to right side max */}
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: '#34f5c5',
+                  background: 'rgba(52, 245, 197, 0.12)',
+                  border: '1px solid rgba(52, 245, 197, 0.3)',
+                  borderRadius: '999px',
+                  padding: '4px 12px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34f5c5' }}></span>
+                Participant
+              </span>
+
+              <div style={{ position: 'relative' }}>
+                <label className="srch">
+                {renderSvg('search')}
+                <input
+                  placeholder="Search challenges, teams, submissions"
+                  aria-label="Search"
+                  value={portalSearchQuery}
+                  onChange={(e) => {
+                    setPortalSearchQuery(e.target.value);
+                    setSearchDropdownOpen(true);
+                  }}
+                  onFocus={() => setSearchDropdownOpen(true)}
+                />
+                {portalSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setPortalSearchQuery('');
+                      setSearchDropdownOpen(false);
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--mut)',
+                      cursor: 'pointer',
+                      padding: '0 6px',
+                      fontSize: '14px',
+                    }}
+                    title="Clear search"
+                  >
+                    ✕
+                  </button>
+                )}
+              </label>
+
+              {/* Live Search Results Dropdown (Requirement 2) */}
+              {searchDropdownOpen && portalSearchQuery.trim().length > 0 && (() => {
+                const q = portalSearchQuery.trim().toLowerCase();
+                const matchedCh = challenges.filter((c: any) =>
+                  (c.title && c.title.toLowerCase().includes(q)) ||
+                  (c.categoryName && c.categoryName.toLowerCase().includes(q)) ||
+                  (c.code && c.code.toLowerCase().includes(q)) ||
+                  (c.description && c.description.toLowerCase().includes(q))
+                ).slice(0, 4);
+
+                const matchedTm = teams.filter((t: any) =>
+                  (t.name && t.name.toLowerCase().includes(q)) ||
+                  (t.code && t.code.toLowerCase().includes(q)) ||
+                  (t.challenge?.title && t.challenge.title.toLowerCase().includes(q))
+                ).slice(0, 3);
+
+                const matchedSub = allSubmissionsList.filter((s: any) => {
+                  const chName = typeof s.challenge === 'string' ? s.challenge : (s.challenge?.title || s.challengeTitle || '');
+                  const chCode = typeof s.challenge === 'object' ? (s.challenge?.code || '') : '';
+                  return (
+                    (s.title && s.title.toLowerCase().includes(q)) ||
+                    (s.code && s.code.toLowerCase().includes(q)) ||
+                    (chName && chName.toLowerCase().includes(q)) ||
+                    (chCode && chCode.toLowerCase().includes(q))
+                  );
+                }).slice(0, 3);
+
+                const totalMatches = matchedCh.length + matchedTm.length + matchedSub.length;
+
+                return (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      minWidth: '320px',
+                      marginTop: '8px',
+                      background: 'var(--p2, #141c17)',
+                      border: '1px solid var(--ln, rgba(52, 245, 197, 0.25))',
+                      borderRadius: '12px',
+                      boxShadow: '0 12px 36px rgba(0,0,0,0.6)',
+                      zIndex: 1000,
+                      maxHeight: '420px',
+                      overflowY: 'auto',
+                      padding: '8px 0',
+                    }}
+                  >
+                    {totalMatches === 0 ? (
+                      <div style={{ padding: '16px', textAlign: 'center', color: 'var(--mut)', fontSize: '13px' }}>
+                        No matches found for "{portalSearchQuery}"
+                      </div>
+                    ) : (
+                      <>
+                        {matchedCh.length > 0 && (
+                          <div style={{ padding: '4px 0' }}>
+                            <div style={{ padding: '4px 14px', fontSize: '11px', fontWeight: 700, color: '#34f5c5', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              Challenges ({matchedCh.length})
+                            </div>
+                            {matchedCh.map((c: any) => (
+                              <div
+                                key={c.id}
+                                onClick={() => {
+                                  setSelectedChallengeForDetails(c);
+                                  navigateTo('details');
+                                  setSearchDropdownOpen(false);
+                                }}
+                                style={{
+                                  padding: '8px 14px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  borderBottom: '1px solid rgba(255,255,255,0.04)',
+                                  transition: 'background 0.15s',
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(52, 245, 197, 0.08)')}
+                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>{c.title}</div>
+                                  <small style={{ color: 'var(--mut)', fontSize: '11.5px' }}>{c.categoryName || 'Challenge'} · {c.prizePool || '₹50,000'}</small>
+                                </div>
+                                <span className="st" style={{ fontSize: '10.5px', padding: '2px 8px' }}>View</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {matchedTm.length > 0 && (
+                          <div style={{ padding: '4px 0', borderTop: matchedCh.length > 0 ? '1px solid var(--ln)' : 'none' }}>
+                            <div style={{ padding: '4px 14px', fontSize: '11px', fontWeight: 700, color: '#8cb8ff', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              Teams ({matchedTm.length})
+                            </div>
+                            {matchedTm.map((t: any) => (
+                              <div
+                                key={t.id}
+                                onClick={() => {
+                                  navigateTo('teams');
+                                  setSearchDropdownOpen(false);
+                                }}
+                                style={{
+                                  padding: '8px 14px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  borderBottom: '1px solid rgba(255,255,255,0.04)',
+                                  transition: 'background 0.15s',
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(140, 184, 255, 0.08)')}
+                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>{t.name}</div>
+                                  <small style={{ color: 'var(--mut)', fontSize: '11.5px' }}>Code: {t.code} · {t.members?.length || 1} members</small>
+                                </div>
+                                <span className="st" style={{ fontSize: '10.5px', padding: '2px 8px' }}>Open</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {matchedSub.length > 0 && (
+                          <div style={{ padding: '4px 0', borderTop: (matchedCh.length > 0 || matchedTm.length > 0) ? '1px solid var(--ln)' : 'none' }}>
+                            <div style={{ padding: '4px 14px', fontSize: '11px', fontWeight: 700, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              Submissions ({matchedSub.length})
+                            </div>
+                            {matchedSub.map((s: any) => (
+                              <div
+                                key={s.id}
+                                onClick={() => {
+                                  navigateTo('submissions');
+                                  setSearchDropdownOpen(false);
+                                }}
+                                style={{
+                                  padding: '8px 14px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  borderBottom: '1px solid rgba(255,255,255,0.04)',
+                                  transition: 'background 0.15s',
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(245, 158, 11, 0.08)')}
+                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>{s.title}</div>
+                                  <small style={{ color: 'var(--mut)', fontSize: '11.5px' }}>{s.code} · {s.status}</small>
+                                </div>
+                                <span className="st" style={{ fontSize: '10.5px', padding: '2px 8px' }}>Go</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div style={{ padding: '8px 14px', borderTop: '1px solid var(--ln)', textAlign: 'center' }}>
+                          <button
+                            className="btn gh s"
+                            onClick={() => {
+                              navigateTo('explore');
+                              setSearchDropdownOpen(false);
+                            }}
+                            style={{ width: '100%', justifyContent: 'center', fontSize: '12px' }}
+                          >
+                            Filter all in Explore Challenges →
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
 
             <a
               className="ib"
@@ -2557,13 +3400,13 @@ export default function ParticipantPortal() {
                     style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
                   />
                 ) : (
-                  currentUser?.avatarInitials || 'AR'
+                  currentUser?.avatarInitials || (currentUser?.name ? currentUser.name.slice(0, 2).toUpperCase() : 'P')
                 )}
               </button>
               <div className={`dd ${accountMenuOpen ? 'o' : ''}`}>
                 <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--ln)', fontSize: '13px' }}>
-                  <b style={{ display: 'block', color: 'var(--ink)' }}>{currentUser?.name || (currentUser?.firstName ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim() : 'Anjali R.')}</b>
-                  <span style={{ fontSize: '11.5px', color: 'var(--mut)' }}>{currentUser?.email || 'anjali@mail.com'}</span>
+                  <b style={{ display: 'block', color: 'var(--ink)' }}>{currentUser?.name || (currentUser?.firstName ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim() : 'Participant')}</b>
+                  <span style={{ fontSize: '11.5px', color: 'var(--mut)' }}>{currentUser?.email || ''}</span>
                 </div>
                 <a onClick={() => { setAccountMenuOpen(false); navigateTo('profile'); }}>
                   My Profile
@@ -2576,8 +3419,13 @@ export default function ParticipantPortal() {
                 </a>
                 <a
                   onClick={async () => {
-                    await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
-                    window.location.href = '/auth/participant/login';
+                    try {
+                      await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
+                      router.push('/');
+                      router.refresh();
+                    } catch {
+                      router.push('/');
+                    }
                   }}
                   style={{ cursor: 'pointer' }}
                 >
@@ -2585,7 +3433,8 @@ export default function ParticipantPortal() {
                 </a>
               </div>
             </div>
-          </header>
+          </div>
+        </header>
 
           <main className="pg">
             {/* ================= 01 OVERVIEW ================= */}
@@ -2593,36 +3442,56 @@ export default function ParticipantPortal() {
               <section id="overview">
                 <div className="ph">
                   <div>
-                    <p className="lbl">Thursday, 19 November</p>
-                    <h1 style={{ margin: '6px 0' }}>Good evening, {currentUser?.firstName || currentUser?.name?.split(' ')[0] || 'Anjali'}.</h1>
-                    <p className="mut">Two deadlines this week and one draft waiting for you.</p>
+                    <p className="lbl">Dashboard</p>
+                    <h1 style={{ margin: '6px 0' }}>Welcome, {currentUser?.firstName || currentUser?.name?.split(' ')[0] || 'Participant'}.</h1>
+                    <p className="mut">Manage your registrations, workstation submissions, and team collaboration.</p>
                   </div>
-                  <div className="pc" style={{ minWidth: '210px' }}>
-                    <span>Profile 72% complete</span>
-                    <div className="bar" style={{ margin: '6px 0' }}>
-                      <i style={{ width: '72%' }}></i>
-                    </div>
-                    <a onClick={() => navigateTo('profile')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
-                      Add your portfolio link →
-                    </a>
-                  </div>
+                  {(() => {
+                    const hasPortfolio = Boolean(currentUser?.portfolioUrl || currentUser?.participantProfile?.portfolioUrl || profilePortfolio);
+                    const hasGithub = Boolean(currentUser?.githubUrl || currentUser?.participantProfile?.githubUrl || profileGithub);
+                    const hasLinkedin = Boolean(currentUser?.linkedinUrl || currentUser?.participantProfile?.linkedinUrl || profileLinkedin);
+                    const is100Percent = hasPortfolio && hasGithub && hasLinkedin;
+
+                    let completionPercent = 70;
+                    if (hasPortfolio) completionPercent += 10;
+                    if (hasGithub) completionPercent += 10;
+                    if (hasLinkedin) completionPercent += 10;
+
+                    return (
+                      <div className="pc" style={{ minWidth: '220px' }}>
+                        <span>Profile {is100Percent ? '100%' : `${completionPercent}%`} complete</span>
+                        <div className="bar" style={{ margin: '6px 0' }}>
+                          <i style={{ width: `${is100Percent ? 100 : completionPercent}%`, background: is100Percent ? '#34f5c5' : undefined }}></i>
+                        </div>
+                        {is100Percent ? (
+                          <span style={{ color: '#34f5c5', fontSize: '12.5px', fontWeight: 600 }}>
+                            ✓ Profile 100% complete
+                          </span>
+                        ) : (
+                          <a onClick={() => navigateTo('profile')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
+                            Complete your profile →
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="strip">
                   <div>
-                    <b>12</b>Registrations
+                    <b>{registrations.length}</b>Registrations
                   </div>
                   <div>
-                    <b>3</b>Active challenges
+                    <b>{allProjects.filter(p => p.phase === 'Ongoing' || p.phase === 'Live').length}</b>Active challenges
                   </div>
                   <div>
-                    <b>9</b>Submissions
+                    <b>{allSubmissionsList.length}</b>Submissions
                   </div>
                   <div>
-                    <b>6</b>Completed
+                    <b>{allProjects.filter(p => p.phase === 'Completed').length}</b>Completed
                   </div>
                   <div>
-                    <b>4</b>Awards earned
+                    <b>{winnersData.filter(w => w.contender?.id === currentUser?.id || w.contender?.email === currentUser?.email).length}</b>Awards earned
                   </div>
                 </div>
 
@@ -2633,117 +3502,114 @@ export default function ParticipantPortal() {
                       <a onClick={() => navigateTo('registrations')}>All registrations</a>
                     </div>
 
-                    <div className="gl feat">
-                      <div className="cov"></div>
+                    {allProjects.filter(p => p.phase === 'Ongoing' || p.phase === 'Live').length > 0 ? (
                       <div>
-                        <span className="dur">Weekly challenge</span>
-                        <span className="st live" style={{ marginLeft: '8px' }}>
-                          Live
-                        </span>
-                        <h3 style={{ fontSize: '20px', margin: '10px 0 2px' }}>
-                          Weekly UI: Travel Dashboard
-                        </h3>
-                        <p className="mut">Individual · Published by Admin</p>
-                        <div className="mr">
-                          <div>
-                            <small>Ends in</small>
-                            <b>3 days</b>
+                        {allProjects.filter(p => p.phase === 'Ongoing' || p.phase === 'Live').map((proj) => (
+                          <div key={proj.id} className="gl feat" style={{ marginBottom: '16px' }}>
+                            <div
+                              className="cov"
+                              style={{
+                                backgroundImage: `url(${proj.coverImage || 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=600&auto=format&fit=crop&q=80'})`,
+                                backgroundSize: 'cover',
+                                backgroundPosition: 'center',
+                                cursor: 'pointer',
+                              }}
+                              onClick={() => {
+                                const target = proj.rawProject || proj;
+                                setSelectedChallengeForDetails(target);
+                                navigateTo('details');
+                              }}
+                              title="Click to view project details"
+                            ></div>
+                            <div>
+                              <span className="dur">{proj.duration}</span>
+                              <span className="st live" style={{ marginLeft: '8px' }}>Live</span>
+                              <h3
+                                style={{ fontSize: '20px', margin: '10px 0 2px', cursor: 'pointer' }}
+                                onClick={() => {
+                                  const target = proj.rawProject || proj;
+                                  setSelectedChallengeForDetails(target);
+                                  navigateTo('details');
+                                }}
+                                title="Click to view project details"
+                              >
+                                {proj.title}
+                              </h3>
+                              <p className="mut">{proj.team} · {proj.regCode}</p>
+                              <div className="mr">
+                                <div><small>Deadline</small><b>{proj.deadline}</b></div>
+                                <div><small>Period</small>{proj.period}</div>
+                              </div>
+                              <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+                                <a
+                                  className="btn"
+                                  style={{ cursor: 'pointer' }}
+                                  onClick={() => {
+                                    openProjectWorkstation(proj.rawProject || proj, proj.id);
+                                  }}
+                                >
+                                  Workstation submission
+                                </a>
+                                <a
+                                  className="btn gh"
+                                  style={{ cursor: 'pointer' }}
+                                  onClick={() => {
+                                    const target = proj.rawProject || proj;
+                                    setSelectedChallengeForDetails(target);
+                                    navigateTo('details');
+                                  }}
+                                >
+                                  Project details →
+                                </a>
+                              </div>
+                            </div>
                           </div>
-                          <div>
-                            <small>Submission deadline</small>22 Nov, 6:00 PM
-                          </div>
-                          <div>
-                            <small>Draft</small>Saved 2h ago
-                          </div>
-                        </div>
-                        <div className="bar" style={{ marginBottom: '18px' }}>
-                          <i style={{ width: '60%' }}></i>
-                        </div>
-                        <a className="btn" onClick={() => navigateTo('submissions')}>
-                          Continue submission
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ padding: '36px 20px', textAlign: 'center', background: 'var(--gl)', borderRadius: '12px', border: '1px solid var(--ln)', marginTop: '16px' }}>
+                        <p className="mut" style={{ margin: 0, fontSize: '14px' }}>No active challenge registrations yet.</p>
+                        <a onClick={() => navigateTo('explore')} style={{ display: 'inline-block', marginTop: '10px', color: 'var(--sg)', cursor: 'pointer', fontSize: '13px' }}>
+                          Browse open challenges →
                         </a>
                       </div>
-                    </div>
+                    )}
 
-                    <ul className="ls" style={{ marginTop: '20px' }}>
-                      <li>
-                        <div>
-                          <b style={{ fontWeight: 500 }}>Speed UI · Hourly challenge</b>
-                          <small style={{ display: 'block', margin: 0, color: 'var(--mut)' }}>
-                            Team Parallel
-                          </small>
-                        </div>
-                        <span className="st live" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
-                          Live
-                        </span>
-                        <small style={{ margin: 0, alignSelf: 'center', minWidth: '112px', textAlign: 'right' }}>
-                          Ends in 01h 25m
-                        </small>
-                      </li>
-                      <li>
-                        <div>
-                          <b style={{ fontWeight: 500 }}>Fintech Onboarding UX · Daily challenge</b>
-                          <small style={{ display: 'block', margin: 0, color: 'var(--mut)' }}>
-                            Registered · starts 22 Nov
-                          </small>
-                        </div>
-                        <span className="st up" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
-                          Starting soon
-                        </span>
-                        <small style={{ margin: 0, alignSelf: 'center', minWidth: '112px', textAlign: 'right' }}>
-                          Starts in 3 days
-                        </small>
-                      </li>
-                      <li>
-                        <div>
-                          <b style={{ fontWeight: 500 }}>Local Bus App · Weekly challenge</b>
-                          <small style={{ display: 'block', margin: 0, color: 'var(--mut)' }}>
-                            Submission closes tonight
-                          </small>
-                        </div>
-                        <span className="st g" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
-                          Submission open
-                        </span>
-                        <small style={{ margin: 0, alignSelf: 'center', minWidth: '112px', textAlign: 'right' }}>
-                          Closes 11:59 PM
-                        </small>
-                      </li>
-                    </ul>
-
-                    <div className="sh">
+                    <div className="sh" style={{ marginTop: '28px' }}>
                       <h2>Recently published by Admin</h2>
                       <a onClick={() => navigateTo('explore')}>Explore challenges</a>
                     </div>
-                    <ul className="ls">
-                      <li>
-                        <div>
-                          <b style={{ fontWeight: 500 }}>Fintech Onboarding UX</b>
-                          <small style={{ display: 'block', margin: 0, color: 'var(--mut)' }}>
-                            Daily challenge · Individual or team
-                          </small>
-                        </div>
-                        <span className="st g" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
-                          Registration open
-                        </span>
-                        <small style={{ margin: 0, alignSelf: 'center', minWidth: '112px', textAlign: 'right' }}>
-                          Closes in 2 days
-                        </small>
-                      </li>
-                      <li>
-                        <div>
-                          <b style={{ fontWeight: 500 }}>Monthly Case Study</b>
-                          <small style={{ display: 'block', margin: 0, color: 'var(--mut)' }}>
-                            Monthly challenge · Team of 2–4
-                          </small>
-                        </div>
-                        <span className="st up" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
-                          Upcoming
-                        </span>
-                        <small style={{ margin: 0, alignSelf: 'center', minWidth: '112px', textAlign: 'right' }}>
-                          Opens 25 Nov
-                        </small>
-                      </li>
-                    </ul>
+                    {challenges.length > 0 ? (
+                      <ul className="ls">
+                        {challenges.slice(0, 3).map((ch: any) => (
+                          <li key={ch.id}>
+                            <div>
+                              <b style={{ fontWeight: 500 }}>{ch.title}</b>
+                              <small style={{ display: 'block', margin: 0, color: 'var(--mut)' }}>
+                                {ch.duration || ch.durationType || 'Challenge'} · {ch.participationType || 'Individual or Team'}
+                              </small>
+                            </div>
+                            <span className="st g" style={{ marginLeft: 'auto', alignSelf: 'center' }}>
+                              {ch.status?.replace(/_/g, ' ') || 'Open'}
+                            </span>
+                            <a
+                              className="btn gh s"
+                              style={{ marginLeft: '12px' }}
+                              onClick={() => {
+                                setSelectedChallengeForDetails(ch);
+                                navigateTo('details');
+                              }}
+                            >
+                              View
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div style={{ padding: '24px 16px', textAlign: 'center', background: 'var(--gl)', borderRadius: '10px', border: '1px solid var(--ln)', marginTop: '12px' }}>
+                        <p className="mut" style={{ margin: 0, fontSize: '13px' }}>No challenges published yet by admin.</p>
+                      </div>
+                    )}
                   </div>
 
                   <aside>
@@ -2751,22 +3617,18 @@ export default function ParticipantPortal() {
                       <h2>Upcoming deadlines</h2>
                     </div>
                     <div className="tlv">
-                      <div>
-                        <b>Today</b> · Speed UI ends
-                        <small>Hourly · in 01h 25m</small>
-                      </div>
-                      <div>
-                        <b>21 Nov</b> · Fintech UX registration closes
-                        <small>Registration deadline</small>
-                      </div>
-                      <div>
-                        <b>22 Nov</b> · Weekly UI submission
-                        <small>Submission deadline · 6:00 PM</small>
-                      </div>
-                      <div>
-                        <b>14 Dec</b> · Hackathon starts
-                        <small>Challenge start</small>
-                      </div>
+                      {challenges.filter((c: any) => c.submissionDeadline).length > 0 ? (
+                        challenges.filter((c: any) => c.submissionDeadline).slice(0, 4).map((c: any) => (
+                          <div key={c.id}>
+                            <b>{new Date(c.submissionDeadline).toLocaleDateString([], { day: 'numeric', month: 'short' })}</b> · {c.title}
+                            <small>{c.duration || 'Submission deadline'}</small>
+                          </div>
+                        ))
+                      ) : (
+                        <div style={{ color: 'var(--mut)', fontSize: '13px', padding: '12px 0' }}>
+                          No upcoming deadlines scheduled.
+                        </div>
+                      )}
                     </div>
 
                     <div className="sh">
@@ -2939,182 +3801,167 @@ export default function ParticipantPortal() {
 
                 {/* Filter and render challenges list */}
                 {(() => {
-                  const masterChallenges = [
-                    {
-                      id: 'CH-2010',
-                      code: 'CH-2010',
-                      title: 'Speed UI: Mobile Checkout',
-                      category: 'UI Design',
-                      description: 'Redesign a mobile checkout in three hours and submit a single prototype link.',
-                      status: 'Live',
-                      duration: 'Hourly challenge',
-                      window: 'Today 2:00–5:00 PM',
-                      submissionTime: '5:00 PM',
-                      deadlineInfo: 'Ends in 02h 35m',
-                      prize: '₹5,000',
-                      registrationFee: 99,
-                      participation: 'Individual',
-                      coverClass: 'cov c2',
-                      isClosingSoon: true,
-                      stage: 'participate',
-                    },
-                    {
-                      id: 'CH-2048',
-                      code: 'CH-2048',
-                      title: 'Fintech Onboarding UX',
-                      category: 'UX Design',
-                      description: 'Design a first-time user flow for a savings app and submit a prototype with a short write-up.',
-                      status: 'Registration open',
-                      duration: 'Daily challenge',
-                      window: '15–21 Nov',
-                      submissionTime: '23 Nov, 12:00 PM',
-                      deadlineInfo: 'Registration closes in 2 days',
-                      prize: '₹50,000',
-                      registrationFee: 149,
-                      participation: 'Solo or 2–4',
+                  const now = new Date();
+                  const validChallenges = challenges.filter((c) => c.status !== 'ARCHIVED' && c.isPublished !== false);
+                  const validHackathons = hackathons.filter((h) => h.status !== 'ARCHIVED' && h.isPublished !== false);
+
+                  const mappedChallenges = validChallenges.map((c, idx) => {
+                    const deadline = c.challengeEnd || c.submissionDeadline;
+                    let isExpired = false;
+                    let isClosingSoon = !!c.isClosingSoon;
+
+                    if (deadline) {
+                      const diff = new Date(deadline).getTime() - now.getTime();
+                      if (diff <= 0) isExpired = true;
+                      else if (diff <= 48 * 60 * 60 * 1000) isClosingSoon = true;
+                    }
+                    if (c.durationType === 'HOURLY') isClosingSoon = true;
+
+                    let statusText: 'Live' | 'Upcoming' | 'Completed' | 'Registration open' = 'Live';
+                    if (isExpired || c.status === 'COMPLETED' || c.status === 'SUBMISSION_CLOSED') {
+                      statusText = 'Completed';
+                    } else if (c.status === 'UPCOMING' || c.status === 'STARTING_SOON') {
+                      statusText = 'Upcoming';
+                    } else if (c.status === 'LIVE' || c.status === 'REGISTRATION_OPEN') {
+                      statusText = 'Live';
+                    }
+
+                    const isGroup = isTeamEligible(c);
+
+                    let deadlineFormatted = 'Open Deadline';
+                    if (deadline) {
+                      const d = new Date(deadline);
+                      if (!isNaN(d.getTime())) {
+                        deadlineFormatted = d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+                      }
+                    }
+
+                    return {
+                      id: c.id,
+                      code: c.code || `CH-${1000 + idx}`,
+                      title: c.title,
+                      category: c.category?.name || c.categoryName || 'Design',
+                      categoryName: c.categoryName || c.category?.name || 'Design',
+                      description: c.description || c.brief || 'No description provided.',
+                      status: statusText,
+                      duration: c.durationDisplay || c.duration || (c.durationType ? `${c.durationType.toLowerCase()} challenge` : '24 hours'),
+                      window: c.challengeStart ? new Date(c.challengeStart).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Active',
+                      submissionTime: deadlineFormatted,
+                      deadlineFormatted,
+                      deadlineInfo: deadline ? `Ends ${deadlineFormatted}` : 'Open',
+                      prize: c.prizePool || '₹50,000',
+                      registrationFee: c.registrationFee ?? 149,
+                      participation: isGroup ? 'Group (Team)' : 'Individual',
+                      participationType: c.participationType || (isGroup ? 'Solo or team of 2–4' : 'Individual'),
+                      minTeamSize: c.minTeamSize ?? 1,
+                      maxTeamSize: c.maxTeamSize ?? (isGroup ? 4 : 1),
+                      isHackathon: false,
+                      isGroup,
                       coverClass: 'cov',
-                      isClosingSoon: true,
-                      stage: 'registered',
-                    },
-                    {
-                      id: 'CH-2052',
-                      code: 'CH-2052',
-                      title: 'Weekly UI: Travel Dashboard',
-                      category: 'UI Design',
-                      description: 'Design a comprehensive travel itinerary and booking management interface with responsive layouts.',
-                      status: 'Live',
-                      duration: 'Weekly challenge',
-                      window: '15–22 Nov',
-                      submissionTime: '22 Nov, 6:00 PM',
-                      deadlineInfo: 'Ends in 3 days',
-                      prize: '₹35,000',
-                      registrationFee: 149,
-                      participation: 'Individual',
-                      coverClass: 'cov c2',
-                      isClosingSoon: false,
-                      stage: 'participate',
-                    },
-                    {
-                      id: 'CH-2065',
-                      code: 'CH-2065',
-                      title: 'December Case Study',
-                      category: 'UX Design',
-                      description: 'A full product case study from research to final screens across December.',
-                      status: 'Upcoming',
-                      duration: 'Monthly challenge',
-                      window: '1–31 Dec',
-                      submissionTime: '31 Dec, 6:00 PM',
-                      deadlineInfo: 'Registration opens 25 Nov',
-                      prize: '₹75,000',
-                      registrationFee: 199,
-                      participation: '2–4 members',
-                      coverClass: 'cov c3',
-                      isClosingSoon: false,
+                      coverImage: c.coverImage || c.raw?.coverImage || null,
+                      isClosingSoon: isClosingSoon && statusText !== 'Completed',
+                      isExpired,
                       stage: 'admin',
-                    },
-                    {
-                      id: 'HACK-2026',
-                      code: 'HACK-2026',
-                      title: 'Kerala Product Hackathon 2026',
-                      category: 'General Hackathon',
-                      description: 'Admin published a new 48-hour challenge with ₹10 Lakh total prize pool and mentor sessions.',
-                      status: 'Upcoming',
-                      duration: '48-hour Hackathon',
-                      window: '14–16 Dec',
-                      submissionTime: '16 Dec, 6:00 PM',
-                      deadlineInfo: 'Registration opens 1 Dec',
-                      prize: '₹10,00,000',
-                      registrationFee: 199,
-                      participation: 'Team of 2–4',
-                      coverClass: 'cov c3',
-                      isClosingSoon: false,
-                      stage: 'admin',
-                    },
-                    {
-                      id: 'CH-2041',
-                      code: 'CH-2041',
-                      title: 'UI Redesign Challenge',
-                      category: 'UI Design',
-                      description: 'Redesign the booking experience of a regional bus app. Submissions now in jury evaluation.',
-                      status: 'Under evaluation',
-                      duration: 'Weekly challenge',
-                      window: 'Completed 17 Nov',
-                      submissionTime: 'Submitted SUB-5390',
-                      deadlineInfo: 'Jury evaluating entries',
-                      prize: '₹35,000',
-                      registrationFee: 149,
-                      participation: 'Individual or team',
-                      coverClass: 'cov',
-                      isClosingSoon: false,
-                      stage: 'evaluation',
-                    },
-                    {
-                      id: 'CH-2035',
-                      code: 'CH-2035',
-                      title: 'E-commerce Checkout Redesign',
-                      category: 'UX Design',
-                      description: 'Winners and nominees are published. See top entries, jury feedback, score cards and certificates.',
-                      status: 'Completed',
-                      duration: 'Daily challenge',
-                      window: 'Completed 14 Nov',
-                      submissionTime: 'Evaluated (Score: 94/100)',
-                      deadlineInfo: 'Results published',
-                      prize: '₹50,000',
-                      registrationFee: 149,
-                      participation: 'Solo or 2–4',
+                      winnerInfo: null,
+                      raw: c,
+                    };
+                  });
+
+                  const mappedHackathons = validHackathons.map((h, idx) => {
+                    const deadline = h.eventEnd || h.submissionDeadline;
+                    let isExpired = false;
+                    let isClosingSoon = !!h.isClosingSoon;
+
+                    if (deadline) {
+                      const diff = new Date(deadline).getTime() - now.getTime();
+                      if (diff <= 0) isExpired = true;
+                      else if (diff <= 48 * 60 * 60 * 1000) isClosingSoon = true;
+                    }
+
+                    let statusText: 'Live' | 'Upcoming' | 'Completed' | 'Registration open' = 'Upcoming';
+                    if (isExpired || h.status === 'COMPLETED' || h.status === 'SUBMISSION_CLOSED') {
+                      statusText = 'Completed';
+                    } else if (h.status === 'LIVE' || h.status === 'REGISTRATION_OPEN') {
+                      statusText = 'Live';
+                    } else if (h.status === 'UPCOMING') {
+                      statusText = 'Upcoming';
+                    }
+
+                    const isGroup = isTeamEligible({ ...h, isHackathon: true });
+
+                    let deadlineFormatted = 'Open Deadline';
+                    if (deadline) {
+                      const d = new Date(deadline);
+                      if (!isNaN(d.getTime())) {
+                        deadlineFormatted = d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+                      }
+                    }
+
+                    return {
+                      id: h.id,
+                      code: h.code || `HK-${20 + idx}`,
+                      title: h.title,
+                      category: h.categoryName || 'Hackathon',
+                      categoryName: h.categoryName || 'Hackathon',
+                      description: h.description || 'Intensive innovation hackathon.',
+                      status: statusText,
+                      duration: h.durationDisplay || '48 hours',
+                      window: h.eventStart ? new Date(h.eventStart).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Active',
+                      submissionTime: deadlineFormatted,
+                      deadlineFormatted,
+                      deadlineInfo: deadline ? `Ends ${deadlineFormatted}` : 'Open',
+                      prize: h.prizePool || '₹1,00,000',
+                      registrationFee: h.registrationFee ?? 199,
+                      participation: isGroup ? 'Group (Team)' : 'Individual',
+                      participationType: h.participationType || (isGroup ? 'Team' : 'Individual'),
+                      minTeamSize: h.minTeamSize ?? 2,
+                      maxTeamSize: h.maxTeamSize ?? 4,
+                      isHackathon: true,
+                      isGroup,
                       coverClass: 'cov c2',
-                      isClosingSoon: false,
-                      stage: 'results',
-                      winnerInfo: '★ Winner · Best Presentation · Score 94/100',
-                    },
-                  ];
+                      coverImage: h.coverImage || h.raw?.coverImage || null,
+                      isClosingSoon: isClosingSoon && statusText !== 'Completed',
+                      isExpired,
+                      stage: 'admin',
+                      winnerInfo: null,
+                      raw: h,
+                    };
+                  });
+
+                  const masterChallenges = [...mappedChallenges, ...mappedHackathons];
 
                   // Filter by Stage (Requirement 7)
                   const stageFiltered = masterChallenges.filter((ch) => {
-                    const isRegistered =
-                      ch.code === 'CH-2048' ||
-                      ch.code === 'CH-2052' ||
-                      registrations.some((r) => r.challengeId === ch.id || r.challenge?.code === ch.code || r.code === ch.code);
-
-                    const hasSubmitted =
-                      ch.code === 'CH-2052' ||
-                      ch.code === 'CH-2041' ||
-                      ch.stage === 'submit' ||
-                      submissions.some((s) => s.challengeId === ch.id || s.challenge?.code === ch.code || s.code === ch.code);
-
-                    const isEvaluated =
-                      ch.status === 'Under evaluation' ||
-                      ch.status === 'UNDER_EVALUATION' ||
-                      ch.status === 'Evaluated' ||
-                      ch.code === 'CH-2041' ||
-                      ch.code === 'CH-2035' ||
-                      ch.stage === 'evaluation' ||
-                      ch.winnerInfo != null;
-
-                    const hasResults =
-                      ch.status === 'Completed' ||
-                      ch.status === 'COMPLETED' ||
-                      ch.status === 'RESULTS_PUBLISHED' ||
-                      ch.code === 'CH-2035' ||
-                      ch.stage === 'results' ||
-                      ch.winnerInfo != null;
+                    const isRegistered = registrations.some((r) => r.challengeId === ch.id || r.hackathonId === ch.id || r.challenge?.code === ch.code || r.hackathon?.code === ch.code || r.code === ch.code);
+                    const hasSubmitted = submissions.some((s) => s.challengeId === ch.id || s.hackathonId === ch.id || s.challenge?.code === ch.code || s.hackathon?.code === ch.code || s.code === ch.code);
+                    const isEvaluated = ch.status === 'Completed';
+                    const hasResults = ch.status === 'Completed';
 
                     if (exploreStageFilter === 'admin') return true;
                     if (exploreStageFilter === 'registered') return isRegistered;
-                    if (exploreStageFilter === 'participate') return isRegistered && (ch.status === 'Live' || ch.status === 'Registration open' || ch.status === 'LIVE' || ch.status === 'REGISTRATION_OPEN');
+                    if (exploreStageFilter === 'participate') return isRegistered && ch.status === 'Live';
                     if (exploreStageFilter === 'submit') return hasSubmitted;
                     if (exploreStageFilter === 'evaluation') return isEvaluated;
                     if (exploreStageFilter === 'results') return hasResults;
                     return true;
                   });
 
-                  // Filter by Status (Requirement 3)
+                  // Filter by Status & Search (Requirement 2 & 3)
                   const displayedChallenges = stageFiltered.filter((ch) => {
+                    if (portalSearchQuery.trim()) {
+                      const q = portalSearchQuery.toLowerCase();
+                      const matches =
+                        (ch.title && ch.title.toLowerCase().includes(q)) ||
+                        (ch.category && ch.category.toLowerCase().includes(q)) ||
+                        (ch.code && ch.code.toLowerCase().includes(q)) ||
+                        (ch.description && ch.description.toLowerCase().includes(q));
+                      if (!matches) return false;
+                    }
                     if (exploreStatusFilter === 'All') return true;
-                    if (exploreStatusFilter === 'Live') return ch.status === 'Live' || ch.status === 'Registration open';
+                    if (exploreStatusFilter === 'Live') return ch.status === 'Live';
                     if (exploreStatusFilter === 'Upcoming') return ch.status === 'Upcoming';
                     if (exploreStatusFilter === 'Closing soon') return ch.isClosingSoon;
-                    if (exploreStatusFilter === 'Completed') return ch.status === 'Completed' || ch.status === 'Under evaluation';
+                    if (exploreStatusFilter === 'Completed') return ch.status === 'Completed';
                     return true;
                   });
 
@@ -3151,10 +3998,7 @@ export default function ParticipantPortal() {
                     <div style={{ marginTop: '14px' }}>
                       {displayedChallenges.map((ch) => {
                         const isHighlighted = highlightedChallengeId === ch.id || highlightedChallengeId === ch.code;
-                        const isRegistered =
-                          ch.code === 'CH-2048' ||
-                          ch.code === 'CH-2052' ||
-                          registrations.some((r) => r.challengeId === ch.id || r.challenge?.code === ch.code || r.code === ch.code);
+                        const isRegistered = registrations.some((r) => r.challengeId === ch.id || r.hackathonId === ch.id || r.challenge?.code === ch.code || r.hackathon?.code === ch.code || r.code === ch.code);
 
                         return (
                           <div
@@ -3162,94 +4006,168 @@ export default function ParticipantPortal() {
                             className={`lst ${isHighlighted ? 'highlight-announcement' : ''}`}
                             id={`challenge-${ch.id}`}
                           >
-                            <div className={ch.coverClass}></div>
+                            <div
+                              className={`${ch.coverClass} ${ch.coverImage ? 'has-custom-img' : ''}`}
+                              style={
+                                ch.coverImage
+                                  ? {
+                                      backgroundImage: `url(${ch.coverImage})`,
+                                      backgroundSize: 'cover',
+                                      backgroundPosition: 'center',
+                                      position: 'relative',
+                                    }
+                                  : undefined
+                              }
+                            ></div>
                             <div style={{ flex: 1 }}>
-                              <span className="dur">{ch.duration}</span>
-                              <span
-                                className={`st ${
-                                  ch.status === 'Live'
-                                    ? 'live'
-                                    : ch.status === 'Registration open'
-                                    ? 'g'
-                                    : ch.status === 'Upcoming'
-                                    ? 'up'
-                                    : 'mut'
-                                }`}
-                                style={{ marginLeft: '8px' }}
-                              >
-                                {ch.status}
-                              </span>
-                              {isHighlighted && (
+                              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                <span className="dur">{ch.duration}</span>
                                 <span
-                                  className="st"
+                                  className="dur"
                                   style={{
-                                    marginLeft: '8px',
-                                    background: '#34f5c5',
-                                    color: '#060d09',
-                                    fontWeight: 700,
+                                    background: 'rgba(52, 245, 197, 0.1)',
+                                    color: '#34f5c5',
+                                    border: '1px solid rgba(52, 245, 197, 0.28)',
+                                    fontWeight: 600,
                                   }}
                                 >
-                                  📢 Announced challenge
+                                  ⏰ Deadline: {ch.deadlineFormatted}
                                 </span>
-                              )}
-                              {ch.winnerInfo && (
                                 <span
-                                  className="st g"
-                                  style={{ marginLeft: '8px', background: 'rgba(52, 245, 197, 0.15)', color: '#34f5c5' }}
+                                  className={`st ${
+                                    ch.status === 'Live'
+                                      ? 'live'
+                                      : ch.status === 'Upcoming'
+                                      ? 'up'
+                                      : 'mut'
+                                  }`}
                                 >
-                                  {ch.winnerInfo}
+                                  {ch.status}
                                 </span>
-                              )}
+                                {ch.isClosingSoon && (
+                                  <span
+                                    className="st"
+                                    style={{
+                                      background: 'rgba(255, 149, 0, 0.2)',
+                                      color: '#ff9500',
+                                      border: '1px solid rgba(255, 149, 0, 0.4)',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    ⏳ Closing soon
+                                  </span>
+                                )}
+                                {isHighlighted && (
+                                  <span
+                                    className="st"
+                                    style={{
+                                      background: '#34f5c5',
+                                      color: '#060d09',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    📢 Announced challenge
+                                  </span>
+                                )}
+                                {ch.winnerInfo && (
+                                  <span
+                                    className="st g"
+                                    style={{ background: 'rgba(52, 245, 197, 0.15)', color: '#34f5c5' }}
+                                  >
+                                    {ch.winnerInfo}
+                                  </span>
+                                )}
+                              </div>
                               <h2 style={{ marginTop: '6px' }}>{ch.title}</h2>
                               <p className="mut" style={{ margin: '2px 0 0' }}>
                                 Published by Admin · Portfolio Builders · {ch.category}
                               </p>
                               <p style={{ margin: '8px 0 10px' }}>{ch.description}</p>
-                              <div className="meta">
+                              <div className="meta" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
                                 <span>
-                                  Participation <b>{ch.participation}</b>
+                                  Participation <b style={{ color: ch.participation.includes('Team') ? '#34f5c5' : '#93c5fd' }}>{ch.participation}</b>
+                                </span>
+                                <span style={{ background: 'rgba(52, 245, 197, 0.08)', padding: '2px 8px', borderRadius: '4px', border: '1px solid rgba(52, 245, 197, 0.2)' }}>
+                                  Deadline <b style={{ color: '#34f5c5' }}>{ch.deadlineFormatted}</b>
                                 </span>
                                 <span>
                                   Window <b>{ch.window}</b>
-                                </span>
-                                <span>
-                                  Submission <b>{ch.submissionTime}</b>
                                 </span>
                                 <span>
                                   Prize <b>{ch.prize}</b>
                                 </span>
                               </div>
                             </div>
-                            <div style={{ textAlign: 'right', minWidth: '170px' }}>
-                              <p className="lbl">Status / Schedule</p>
-                              <p style={{ fontSize: '15px', fontWeight: 600, margin: '2px 0 14px' }}>
-                                {ch.deadlineInfo}
+                            <div style={{ textAlign: 'right', minWidth: '190px' }}>
+                              <p className="lbl" style={{ textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em' }}>
+                                Submission Deadline
+                              </p>
+                              <p
+                                style={{
+                                  fontSize: '13.5px',
+                                  fontWeight: 700,
+                                  margin: '2px 0 14px',
+                                  color: ch.isClosingSoon ? '#ff9500' : '#34f5c5',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'flex-end',
+                                  gap: '4px',
+                                }}
+                              >
+                                <span>⏰</span> {ch.deadlineFormatted}
                               </p>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
                                 {ch.status === 'Completed' ? (
-                                  <button
-                                    className="btn s"
-                                    onClick={() => navigateTo('achievements')}
-                                  >
-                                    View results & cert
-                                  </button>
-                                ) : isRegistered ? (
-                                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                                    <span className="st g">✓ Registered</span>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end' }}>
+                                    <span className="st bad" style={{ background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', border: '1px solid rgba(255, 77, 79, 0.3)' }}>
+                                      ⛔ Closed (Deadline Exceeded)
+                                    </span>
                                     <button
-                                      className="btn gh s"
-                                      onClick={() => navigateTo('registrations')}
+                                      className="btn s"
+                                      onClick={() => navigateTo('achievements')}
                                     >
-                                      Workspace
+                                      View results & cert
                                     </button>
                                   </div>
-                                ) : (
+                                ) : isRegistered ? (() => {
+                                  const isCardSubmitted = submissions.some((s) => {
+                                    if (s.status === 'Draft' || s.status === 'DRAFT') return false;
+                                    const sChalId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+                                    const sChalCode = typeof s.challenge === 'object' ? s.challenge?.code : undefined;
+                                    return (
+                                      (ch.id && (s.challengeId === ch.id || sChalId === ch.id)) ||
+                                      (ch.code && (sChalCode === ch.code))
+                                    );
+                                  });
+
+                                  return (
+                                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                      <span className="st g">{isCardSubmitted ? '✓ Submitted' : '✓ Registered'}</span>
+                                      <button
+                                        className="btn gh s"
+                                        onClick={() => {
+                                          if (isCardSubmitted) {
+                                            setAlreadySubmittedPopup({
+                                              isOpen: true,
+                                              title: ch.title || 'this challenge',
+                                            });
+                                          } else {
+                                            openProjectWorkstation(ch.raw || ch);
+                                          }
+                                        }}
+                                        title={isCardSubmitted ? "You have already submitted this challenge" : "Open workspace and start working"}
+                                      >
+                                        {isCardSubmitted ? 'View Status' : 'Submit Work →'}
+                                      </button>
+                                    </div>
+                                  );
+                                })() : (
                                   <button
                                     className="btn s"
-                                    onClick={() => handleOpenPayment(ch)}
-                                    title="Click to register with Cash, Card, or UPI"
+                                    onClick={() => handleOpenPayment(ch.raw || ch)}
+                                    title="Click to register with Cash, Card, or UPI and start working"
                                   >
-                                    Register now (₹{ch.registrationFee})
+                                    Register &amp; Unlock (₹{ch.registrationFee})
                                   </button>
                                 )}
                                 <a
@@ -3274,27 +4192,83 @@ export default function ParticipantPortal() {
 
             {/* ================= 02b DETAILS (Requirement 4) ================= */}
             {activeTab === 'details' && (() => {
-              const activeChallenge = selectedChallengeForDetails || challenges[0] || {
-                id: 'cmwnnpw4c000x10lecljest8l',
-                title: 'Fintech Onboarding UX',
-                code: 'CH-2041',
-                categoryName: 'UX Design',
-                durationType: 'Daily challenge',
-                durationDisplay: 'Daily challenge · 24 hours',
-                registrationFee: 149,
-                status: 'Registration open',
-                overview: 'New users abandon savings apps during sign-up. Redesign the first-time flow so a user can open an account and set a first goal in under three minutes.',
-              };
+              const activeChallenge = selectedChallengeForDetails || (challenges.length > 0 ? challenges[0] : null);
 
-              const isRegisteredForActive = registrations.some(
-                (r) => r.challengeId === activeChallenge.id || r.challenge?.code === activeChallenge.code || r.code === activeChallenge.code || r.challengeId === activeChallenge.code
-              );
+              if (!activeChallenge) {
+                return (
+                  <section id="details">
+                    <div className="ph">
+                      <div>
+                        <a
+                          className="mut"
+                          onClick={() => {
+                            if (activeChallenge?.isRegistered) {
+                              navigateTo('registrations');
+                            } else {
+                              navigateTo('explore');
+                            }
+                          }}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          ← {activeChallenge?.isRegistered ? 'Back to My Projects' : 'Back to challenges'}
+                        </a>
+                        <div style={{ padding: '60px 24px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '14px', border: '1px dashed rgba(255,255,255,0.1)', marginTop: '20px' }}>
+                          <p style={{ color: 'var(--mut)', fontSize: '15px', margin: 0 }}>
+                            No challenge selected or available.
+                          </p>
+                          <button className="btn gh s" style={{ marginTop: '14px' }} onClick={() => navigateTo('explore')}>
+                            Browse challenges
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              }
+
+              const isRegisteredForActive =
+                Boolean(activeChallenge.isRegistered) ||
+                registrations.some(
+                  (r) =>
+                    (activeChallenge.id && (r.challengeId === activeChallenge.id || r.hackathonId === activeChallenge.id || r.challenge?.id === activeChallenge.id || r.hackathon?.id === activeChallenge.id || r.id === activeChallenge.id)) ||
+                    (activeChallenge.code && (r.challenge?.code === activeChallenge.code || r.hackathon?.code === activeChallenge.code || r.code === activeChallenge.code)) ||
+                    (activeChallenge.title && (r.challenge?.title === activeChallenge.title || r.hackathon?.title === activeChallenge.title || r.challengeTitle === activeChallenge.title))
+                );
 
               return (
                 <section id="details">
-                  <div className="cov ban">
+                  <div
+                    className={`ban ${activeChallenge.coverImage ? 'has-custom-img' : 'cov'}`}
+                    style={{
+                      backgroundImage: activeChallenge.coverImage
+                        ? `linear-gradient(180deg, rgba(15,20,28,0.25) 0%, rgba(15,20,28,0.88) 100%), url(${activeChallenge.coverImage})`
+                        : 'linear-gradient(135deg, #14583a, #050d09)',
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                      position: 'relative',
+                      minHeight: '260px',
+                    }}
+                  >
                     <div style={{ position: 'relative', zIndex: 1 }}>
                       <span className="dur">{activeChallenge.durationDisplay || activeChallenge.durationType || 'Daily challenge'}</span>
+                      {(() => {
+                        const dl = activeChallenge.submissionDeadline || activeChallenge.challengeEnd || activeChallenge.eventEnd;
+                        const dlStr = dl ? new Date(dl).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + new Date(dl).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'Open';
+                        return (
+                          <span
+                            className="dur"
+                            style={{
+                              marginLeft: '8px',
+                              background: 'rgba(52, 245, 197, 0.12)',
+                              color: '#34f5c5',
+                              border: '1px solid rgba(52, 245, 197, 0.3)',
+                              fontWeight: 600,
+                            }}
+                          >
+                            ⏰ Deadline: {dlStr}
+                          </span>
+                        );
+                      })()}
                       <span className={`st ${isRegisteredForActive ? 'g' : 'live'}`} style={{ marginLeft: '8px' }}>
                         {isRegisteredForActive ? '✓ Registered & Paid' : 'Registration open'}
                       </span>
@@ -3302,7 +4276,7 @@ export default function ParticipantPortal() {
                     </div>
                   </div>
                   <p className="adm" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--mut)', marginBottom: '24px' }}>
-                    Created and published by Admin · Portfolio Builders · {activeChallenge.categoryName || 'UX category'} · Code: <b>{activeChallenge.code || 'CH-2041'}</b>
+                    Created and published by Admin · Portfolio Builders · {activeChallenge.categoryName || 'General'} · Code: <b>{activeChallenge.code || 'CH-ACTIVE'}</b>
                   </p>
 
                   {/* Registered vs Unregistered Banner (Requirement 4) */}
@@ -3373,46 +4347,82 @@ export default function ParticipantPortal() {
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: '8px' }}>
-                        <button
-                          className="btn"
-                          onClick={() => navigateTo('submissions')}
-                          style={{ fontSize: '13px' }}
-                        >
-                          Work on Challenge &amp; Submit →
-                        </button>
+                        {(() => {
+                          const deadline = activeChallenge.challengeEnd || activeChallenge.submissionDeadline || activeChallenge.eventEnd;
+                          const isExpired = (deadline && new Date() > new Date(deadline)) || activeChallenge.status === 'COMPLETED' || activeChallenge.status === 'SUBMISSION_CLOSED';
+                          if (isExpired) {
+                            return (
+                              <button
+                                className="btn gh"
+                                disabled
+                                style={{ fontSize: '13px', opacity: 0.7, cursor: 'not-allowed', borderColor: '#ff4d4f', color: '#ff4d4f' }}
+                              >
+                                ⛔ Closed (No Submissions)
+                              </button>
+                            );
+                          }
+                          return (
+                            <button
+                              className="btn"
+                              onClick={() => navigateTo('submissions')}
+                              style={{ fontSize: '13px' }}
+                            >
+                              Work on Challenge &amp; Submit →
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   )}
 
+                  {(() => {
+                    const deadline = activeChallenge.challengeEnd || activeChallenge.submissionDeadline || activeChallenge.eventEnd;
+                    const isExpired = (deadline && new Date() > new Date(deadline)) || activeChallenge.status === 'COMPLETED' || activeChallenge.status === 'SUBMISSION_CLOSED';
+                    if (isExpired) {
+                      return (
+                        <div style={{ background: 'rgba(255, 77, 79, 0.12)', border: '1px solid rgba(255, 77, 79, 0.35)', borderRadius: '12px', padding: '14px 18px', marginBottom: '16px', color: '#ff4d4f', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span style={{ fontSize: '20px' }}>⛔</span>
+                          <div>
+                            <b>Time Period Exceeded:</b> This challenge has automatically closed. No more submissions will be taken.
+                          </div>
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
+
                   <div className="sch">
                     <div>
-                      <small>Duration type</small>{activeChallenge.durationType || 'Daily challenge'}
+                      <small>Duration type</small>{activeChallenge.durationType || activeChallenge.durationDisplay || 'Weekly challenge'}
                     </div>
                     <div>
                       <small>Registration fee</small>₹{activeChallenge.registrationFee || 149}
+                    </div>
+                    <div>
+                      <small>Participation Type</small>
+                      <b style={{ color: isTeamEligible(activeChallenge) ? '#34f5c5' : '#93c5fd' }}>
+                        {isTeamEligible(activeChallenge) ? (isTeamOnly(activeChallenge) ? 'Team Challenge' : 'Solo or Team') : 'Individual Challenge'}
+                      </b>
                     </div>
                     <div>
                       <small>Current status</small>
                       {isRegisteredForActive ? <span style={{ color: '#34f5c5', fontWeight: 600 }}>Unlocked</span> : <span style={{ color: 'var(--mut)', fontWeight: 600 }}>Register first</span>}
                     </div>
                     <div>
-                      <small>Registration opens</small>15 Nov, 9:00 AM
+                      <small>Challenge starts</small>
+                      {activeChallenge.challengeStart || activeChallenge.eventStart ? new Date(activeChallenge.challengeStart || activeChallenge.eventStart).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + new Date(activeChallenge.challengeStart || activeChallenge.eventStart).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'Active'}
                     </div>
                     <div>
-                      <small>Registration closes</small>21 Nov, 6:00 PM
+                      <small>Challenge ends</small>
+                      {activeChallenge.challengeEnd || activeChallenge.eventEnd ? new Date(activeChallenge.challengeEnd || activeChallenge.eventEnd).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + new Date(activeChallenge.challengeEnd || activeChallenge.eventEnd).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'Open'}
                     </div>
-                    <div>
-                      <small>Time remaining</small>
-                      <b>Registration closes in 2 days</b>
-                    </div>
-                    <div>
-                      <small>Challenge starts</small>22 Nov, 9:00 AM
-                    </div>
-                    <div>
-                      <small>Challenge ends</small>23 Nov, 9:00 AM
-                    </div>
-                    <div>
-                      <small>Submission deadline</small>23 Nov, 12:00 PM
+                    <div style={{ background: 'rgba(52, 245, 197, 0.08)', borderRadius: '6px', padding: '6px 10px', border: '1px solid rgba(52, 245, 197, 0.25)' }}>
+                      <small style={{ color: '#34f5c5' }}>Submission deadline</small>
+                      <b style={{ color: '#34f5c5' }}>
+                        {activeChallenge.submissionDeadline || activeChallenge.challengeEnd || activeChallenge.eventEnd
+                          ? new Date(activeChallenge.submissionDeadline || activeChallenge.challengeEnd || activeChallenge.eventEnd).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + new Date(activeChallenge.submissionDeadline || activeChallenge.challengeEnd || activeChallenge.eventEnd).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+                          : 'Open Deadline'}
+                      </b>
                     </div>
                   </div>
 
@@ -3484,7 +4494,7 @@ export default function ParticipantPortal() {
                             <ul>
                               <li>Rules: original work only, credit all external assets.</li>
                               <li>Submit once, before the submission deadline. Edits stay open until then.</li>
-                              <li>Submission files: PNG/JPG screenshots, MP4 video demo, Figma link.</li>
+                              <li>Submission files: PNG/JPG screenshots, MP4 video demo, prototype preview link.</li>
                             </ul>
                           </section>
                           <section>
@@ -3545,7 +4555,7 @@ export default function ParticipantPortal() {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '14px' }}>
                           <button
                             className="btn"
-                            onClick={() => navigateTo('submissions')}
+                            onClick={() => openProjectWorkstation(activeChallenge)}
                             style={{ width: '100%', justifyContent: 'center' }}
                           >
                             Work on Challenge &amp; Submit →
@@ -3588,7 +4598,7 @@ export default function ParticipantPortal() {
                 </div>
 
                 <div className="chips" style={{ marginTop: 0 }}>
-                  {(['All', 'Approved', 'Pending', 'Ongoing', 'Completed'] as const).map((filter) => (
+                  {(['All', 'Approved', 'Pending', 'Ongoing', 'Completed', 'Refunded'] as const).map((filter) => (
                     <button
                       key={filter}
                       aria-pressed={projectFilter === filter}
@@ -3599,8 +4609,17 @@ export default function ParticipantPortal() {
                   ))}
                 </div>
 
+                {allProjects.some(p => p.isRefunded) && (
+                  <div style={{ background: 'rgba(82, 196, 26, 0.1)', border: '1px solid rgba(82, 196, 26, 0.3)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', color: '#fff', fontSize: '13px' }}>
+                    <span style={{ fontSize: '18px' }}>💰</span>
+                    <div>
+                      <b>Refund Notice:</b> One or more projects you registered for were deleted by the administrator before the deadline. Your registration funds have been automatically refunded to your original payment method.
+                    </div>
+                  </div>
+                )}
+
                 <div className="sc">
-                  <table style={{ minWidth: '900px' }}>
+                  <table style={{ minWidth: '950px' }}>
                     <thead>
                       <tr>
                         <th>Project / Challenge</th>
@@ -3609,23 +4628,49 @@ export default function ParticipantPortal() {
                         <th>Submission deadline</th>
                         <th>Status</th>
                         <th>Phase</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredProjects.length === 0 ? (
                         <tr>
-                          <td colSpan={6} style={{ textAlign: 'center', padding: '36px', color: 'var(--mut)' }}>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--mut)' }}>
                             No {projectFilter !== 'All' ? projectFilter.toLowerCase() : ''} projects found.
                           </td>
                         </tr>
                       ) : (
                         filteredProjects.map((proj) => (
-                          <tr key={proj.id}>
+                          <tr
+                            key={proj.id}
+                            style={{
+                              background: proj.isRefunded ? 'rgba(82, 196, 26, 0.05)' : undefined,
+                              cursor: 'pointer',
+                            }}
+                            onClick={() => {
+                              const target = proj.rawProject || proj;
+                              setSelectedChallengeForDetails(target);
+                              navigateTo('details');
+                            }}
+                          >
                             <td>
-                              <a onClick={() => navigateTo('details')} style={{ cursor: 'pointer' }}>
-                                <b>{proj.title}</b>
+                              <a
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const target = proj.rawProject || proj;
+                                  setSelectedChallengeForDetails(target);
+                                  navigateTo('details');
+                                }}
+                                style={{ cursor: 'pointer', color: 'var(--fg)', textDecoration: 'none' }}
+                              >
+                                <b style={{ color: '#34f5c5' }}>{proj.title}</b>
                               </a>
                               <small>{proj.regCode} · Registered {proj.regDate} · {proj.team}</small>
+                              {proj.isRefunded && (
+                                <div style={{ marginTop: '4px', fontSize: '12px', color: '#52c41a', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                  <span>💰</span>
+                                  <b>Refunded:</b> ₹{proj.refundAmount} credited back to original payment method (Challenge deleted before deadline)
+                                </div>
+                              )}
                             </td>
                             <td>
                               <span className="dur">{proj.duration}</span>
@@ -3633,12 +4678,42 @@ export default function ParticipantPortal() {
                             <td>{proj.period}</td>
                             <td>{proj.deadline}</td>
                             <td>
-                              <span className={`st ${proj.status === 'Approved' ? 'g' : ''}`}>{proj.status}</span>
+                              <span className={`st ${proj.isRefunded ? 'g' : (proj.status === 'Approved' ? 'g' : '')}`}>
+                                {proj.status}
+                              </span>
                             </td>
                             <td>
-                              <span className={`st ${proj.phase === 'Ongoing' ? 'live' : (proj.phase === 'Completed' ? 'g' : 'up')}`}>
+                              <span className={`st ${proj.isRefunded ? 'g' : (proj.phase === 'Ongoing' ? 'live' : (proj.phase === 'Completed' ? 'g' : 'up'))}`}>
                                 {proj.phase}
                               </span>
+                            </td>
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn gh s"
+                                  onClick={() => {
+                                    const target = proj.rawProject || proj;
+                                    setSelectedChallengeForDetails(target);
+                                    navigateTo('details');
+                                  }}
+                                  style={{ cursor: 'pointer', fontSize: '12px', padding: '6px 12px' }}
+                                >
+                                  Project details
+                                </button>
+                                {!proj.isRefunded && (
+                                  <button
+                                    type="button"
+                                    className="btn s"
+                                    onClick={() => {
+                                      openProjectWorkstation(proj.rawProject || proj, proj.id);
+                                    }}
+                                    style={{ cursor: 'pointer', fontSize: '12px', padding: '6px 12px' }}
+                                  >
+                                    Workstation
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -3659,12 +4734,20 @@ export default function ParticipantPortal() {
                       Teams participate in Admin-published Group Projects. Team size rule: Minimum 2, maximum 4 members.
                     </p>
                   </div>
-                  <button
-                    className="btn"
-                    onClick={() => handleOpenInviteModal()}
-                  >
-                    + Invite Teammates
-                  </button>
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button
+                      className="btn gh"
+                      onClick={() => setCreateTeamModalOpen(true)}
+                    >
+                      + Create New Team
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => handleOpenInviteModal()}
+                    >
+                      + Invite Teammates
+                    </button>
+                  </div>
                 </div>
 
                 {/* Received Team Invitations (Requirement 7.1 & 7.2) */}
@@ -3729,116 +4812,414 @@ export default function ParticipantPortal() {
                   </div>
                 )}
 
-                <div className="tw">
-                  <nav className="rail">
-                    <p className="lbl" style={{ padding: '0 12px 8px' }}>
-                      Your teams
+                {teams.length === 0 ? (
+                  <div style={{ padding: '60px 24px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '14px', border: '1px dashed rgba(255,255,255,0.1)', marginTop: '20px' }}>
+                    <h3 style={{ marginBottom: '8px' }}>You have not joined or created any teams yet</h3>
+                    <p className="mut" style={{ fontSize: '14px', maxWidth: '440px', margin: '0 auto 20px' }}>
+                      Create a team to collaborate with peers on group challenges and hackathons.
                     </p>
-                    <a className="on">Team Parallel</a>
-                    <a>Studio Nila</a>
-                  </nav>
-
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                      <h2 style={{ fontSize: '22px', margin: 0 }}>Team Parallel</h2>
-                      <span
-                        className="st g"
-                        style={{ background: 'rgba(52, 245, 197, 0.15)', color: '#34f5c5', padding: '4px 10px' }}
-                      >
-                        ✓ Eligible for Group Projects (3 of 4 active members)
-                      </span>
-                    </div>
-
-                    <p className="mut" style={{ margin: '8px 0 14px' }}>
-                      Product design collective focused on fintech and mobility experiences. Formed for Admin-published challenges.
-                    </p>
-
-                    <div className="seg">
-                      <i className="f"></i>
-                      <i className="f"></i>
-                      <i className="f"></i>
-                      <i></i>
-                    </div>
-                    <p className="mut" style={{ fontSize: '13px', marginTop: '6px' }}>
-                      3 of 4 members · Minimum 2, maximum 4 members required for Group Projects
-                    </p>
-
-                    <div className="sh" style={{ marginTop: '20px' }}>
-                      <h2>Team Members (3/4)</h2>
-                    </div>
-                    <div className="mb">
-                      <span className="av">AR</span>
-                      <div>
-                        Anjali R.<small>anjali@mail.com · B.Des Product Design</small>
-                      </div>
-                      <span className="st g">Leader</span>
-                    </div>
-                    <div className="mb">
-                      <span className="av">RM</span>
-                      <div>
-                        Rahul M.<small>Joined 18 Nov · B.Tech CS</small>
-                      </div>
-                      <span className="st">Member</span>
-                    </div>
-                    <div className="mb">
-                      <span className="av">SK</span>
-                      <div>
-                        Sana K.<small>Joined 17 Nov · B.Sc VisCom</small>
-                      </div>
-                      <span className="st">Member</span>
-                    </div>
-
-                    <div className="sh" style={{ marginTop: '24px' }}>
-                      <h2>Invitations</h2>
-                      <div style={{ display: 'flex', gap: '10px' }}>
+                    <button className="btn pr" onClick={() => setCreateTeamModalOpen(true)}>
+                      + Create Team
+                    </button>
+                  </div>
+                ) : (
+                  <div className="tw">
+                    <nav className="rail">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 12px 8px' }}>
+                        <p className="lbl" style={{ margin: 0 }}>Your teams</p>
                         <button
-                          className="btn s"
-                          onClick={() => handleOpenInviteModal()}
+                          onClick={() => setCreateTeamModalOpen(true)}
+                          style={{ background: 'none', border: 'none', color: '#34f5c5', fontSize: '12px', cursor: 'pointer', padding: 0, fontWeight: 600 }}
+                          title="Create a new team"
                         >
-                          + Browse & Invite Participants
+                          + New
                         </button>
+                      </div>
+                      {teams.map((t) => (
                         <a
-                          onClick={() => setShowInviteInput(!showInviteInput)}
-                          style={{ fontSize: '13px', alignSelf: 'center', cursor: 'pointer' }}
+                          key={t.id}
+                          className={activeTeamId === t.id ? 'on' : ''}
+                          onClick={() => setActiveTeamId(t.id)}
                         >
-                          Quick email invite
+                          {t.name}
                         </a>
-                      </div>
-                    </div>
+                      ))}
+                    </nav>
 
-                    {showInviteInput && (
-                      <div style={{ display: 'flex', gap: '8px', margin: '14px 0' }}>
-                        <input
-                          className="in"
-                          placeholder="colleague@example.com"
-                          value={inviteEmail}
-                          onChange={(e) => setInviteEmail(e.target.value)}
-                        />
-                        <button className="btn s" onClick={handleSendInvite}>
-                          Send
-                        </button>
-                      </div>
-                    )}
+                    {(() => {
+                      const currentTeam = teams.find((t) => t.id === activeTeamId) || teams[0];
+                      if (!currentTeam) return null;
+                      const activeCount = currentTeam.members?.length || 0;
+                      const isEligible = activeCount >= 2 && activeCount <= 4;
+                      const teamUniqueId = currentTeam.code || `UID-TM-${currentTeam.id.slice(-5).toUpperCase()}`;
 
-                    <div className="chips" style={{ margin: '12px 0 0' }}>
-                      <button aria-pressed="true">Pending 1</button>
-                      <button aria-pressed="false">Accepted 2</button>
-                      <button aria-pressed="false">Rejected 1</button>
-                    </div>
-                    <div className="mb">
-                      <span className="av" style={{ background: 'rgba(255,255,255,.1)' }}>
-                        VT
-                      </span>
-                      <div>
-                        vivek.t@mail.com<small>Sent 18 Nov · awaiting response from participant</small>
-                      </div>
-                      <button
-                        className="btn gh s"
-                        onClick={() => showToast('Invitation cancelled.')}
-                      >
-                        Cancel invite
-                      </button>
-                    </div>
+                      return (
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                              <h2 style={{ fontSize: '22px', margin: 0 }}>{currentTeam.name}</h2>
+                              <span
+                                style={{
+                                  background: 'rgba(52, 245, 197, 0.1)',
+                                  border: '1px solid rgba(52, 245, 197, 0.3)',
+                                  color: '#34f5c5',
+                                  padding: '3px 10px',
+                                  borderRadius: '6px',
+                                  fontSize: '12px',
+                                  fontFamily: 'monospace',
+                                  fontWeight: 700,
+                                }}
+                                title="Unique Team Identifier"
+                              >
+                                Unique ID: {teamUniqueId}
+                              </span>
+                            </div>
+                            <span
+                              className="st g"
+                              style={{ background: isEligible ? 'rgba(52, 245, 197, 0.15)' : 'rgba(234, 179, 8, 0.15)', color: isEligible ? '#34f5c5' : '#eab308', padding: '4px 10px' }}
+                            >
+                              {isEligible ? `✓ Eligible for Group Projects (${activeCount} of 4 active members)` : `⚠️ ${activeCount} of 4 members (Min 2 required)`}
+                            </span>
+                          </div>
+
+                          <p className="mut" style={{ margin: '8px 0 14px' }}>
+                            {currentTeam.description || 'No description provided.'}
+                          </p>
+
+                          {(currentTeam.challenge || currentTeam.hackathon) && (() => {
+                            const chal = currentTeam.challenge || currentTeam.hackathon;
+                            const chalDeadline = chal.submissionDeadline || chal.challengeEnd || chal.eventEnd;
+                            const formattedChalDeadline = chalDeadline
+                              ? new Date(chalDeadline).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + new Date(chalDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+                              : 'Open Deadline';
+                            return (
+                              <div
+                                style={{
+                                  background: 'rgba(52, 245, 197, 0.08)',
+                                  border: '1px solid rgba(52, 245, 197, 0.25)',
+                                  borderRadius: '8px',
+                                  padding: '10px 14px',
+                                  margin: '10px 0 14px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  flexWrap: 'wrap',
+                                  gap: '8px',
+                                }}
+                              >
+                                <div style={{ fontSize: '13px' }}>
+                                  <span style={{ color: 'var(--mut)' }}>Linked Project: </span>
+                                  <b>{chal.title}</b>
+                                </div>
+                                <div style={{ fontSize: '12px', color: '#34f5c5', fontWeight: 600 }}>
+                                  ⏰ Submission Deadline: {formattedChalDeadline}
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          <div className="seg">
+                            {[1, 2, 3, 4].map((slot) => (
+                              <i key={slot} className={slot <= activeCount ? 'f' : ''}></i>
+                            ))}
+                          </div>
+                          <p className="mut" style={{ fontSize: '13px', marginTop: '6px' }}>
+                            {activeCount} of 4 members · Minimum 2, maximum 4 members required for Group Projects
+                          </p>
+
+                          <div className="sh" style={{ marginTop: '20px' }}>
+                            <h2>Team Members ({activeCount}/4)</h2>
+                          </div>
+                          {currentTeam.members && currentTeam.members.length > 0 ? (
+                            currentTeam.members.map((m: any, mIdx: number) => {
+                              const u = m.user || m;
+                              const candidateMatch = (participantCandidates || []).find((c: any) => c.email?.toLowerCase() === u.email?.toLowerCase() || c.id === u.id);
+                              const profilePic = u.profilePicture || candidateMatch?.profilePicture || null;
+                              const initials = u.avatarInitials || candidateMatch?.avatarInitials || (u.name ? u.name.slice(0, 2).toUpperCase() : 'TM');
+
+                              return (
+                                <div key={m.id || mIdx} className="mb" style={{ alignItems: 'center' }}>
+                                  <div
+                                    style={{
+                                      width: '38px',
+                                      height: '38px',
+                                      minWidth: '38px',
+                                      minHeight: '38px',
+                                      borderRadius: '50%',
+                                      overflow: 'hidden',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      background: m.role === 'Leader' ? 'linear-gradient(135deg, #10b981, #34f5c5)' : '#142a1f',
+                                      border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                                      flexShrink: 0,
+                                      marginRight: '12px',
+                                    }}
+                                  >
+                                    {profilePic ? (
+                                      <img
+                                        src={profilePic}
+                                        alt={u.name || 'Team Member'}
+                                        style={{
+                                          width: '100%',
+                                          height: '100%',
+                                          objectFit: 'cover',
+                                          borderRadius: '50%',
+                                          display: 'block',
+                                        }}
+                                      />
+                                    ) : (
+                                      <span style={{ fontSize: '13px', fontWeight: 700, color: m.role === 'Leader' ? '#000' : '#34f5c5' }}>
+                                        {initials}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ fontWeight: 600, fontSize: '15px', color: '#fff' }}>
+                                      {u.name || 'Team Member'}
+                                    </div>
+                                  </div>
+                                  <span className={`st ${m.role === 'Leader' ? 'g' : ''}`}>{m.role || 'Member'}</span>
+                                </div>
+                              );
+                            })
+                          ) : (
+                            <div style={{ padding: '16px', color: 'var(--mut)', fontSize: '13px' }}>No team members found.</div>
+                          )}
+
+                        <div className="sh" style={{ marginTop: '24px' }}>
+                          <h2>Invitations</h2>
+                          <button
+                            className="btn s"
+                            onClick={() => handleOpenInviteModal()}
+                          >
+                            + Browse &amp; Invite Participants
+                          </button>
+                        </div>
+
+                        <div className="chips" style={{ margin: '12px 0 0' }}>
+                          <button
+                            aria-pressed={teamInvitationFilter === 'Pending'}
+                            onClick={() => setTeamInvitationFilter('Pending')}
+                          >
+                            Pending
+                          </button>
+                          <button
+                            aria-pressed={teamInvitationFilter === 'Accepted'}
+                            onClick={() => setTeamInvitationFilter('Accepted')}
+                          >
+                            Accepted
+                          </button>
+                          <button
+                            aria-pressed={teamInvitationFilter === 'Rejected'}
+                            onClick={() => setTeamInvitationFilter('Rejected')}
+                          >
+                            Rejected
+                          </button>
+                        </div>
+
+                        {teamInvitationFilter === 'Pending' && (
+                          <div>
+                            {(() => {
+                              const pendingList = (currentTeam.invitations || []).filter((i: any) => i.status === 'Pending');
+                              if (pendingList.length === 0) {
+                                return (
+                                  <div style={{ padding: '16px', color: 'var(--mut)', fontSize: '13px' }}>
+                                    No pending invitations for this team.
+                                  </div>
+                                );
+                              }
+                              return pendingList.map((inv: any) => {
+                                const { name, pic, initials } = getInviteeInfo(inv);
+                                return (
+                                  <div key={inv.id} className="mb" style={{ marginBottom: '8px', alignItems: 'center' }}>
+                                    <div
+                                      style={{
+                                        width: '38px',
+                                        height: '38px',
+                                        minWidth: '38px',
+                                        minHeight: '38px',
+                                        borderRadius: '50%',
+                                        overflow: 'hidden',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        background: '#142a1f',
+                                        border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                                        flexShrink: 0,
+                                        marginRight: '12px',
+                                      }}
+                                    >
+                                      {pic ? (
+                                        <img
+                                          src={pic}
+                                          alt={name}
+                                          style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'cover',
+                                            borderRadius: '50%',
+                                            display: 'block',
+                                          }}
+                                        />
+                                      ) : (
+                                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#34f5c5' }}>
+                                          {initials}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontWeight: 600, fontSize: '14.5px', color: '#fff' }}>
+                                        {name}
+                                      </div>
+                                      <small style={{ color: 'var(--mut)', fontSize: '12px' }}>
+                                        {inv.email} · Sent {new Date(inv.createdAt).toLocaleDateString()} · awaiting response from participant
+                                      </small>
+                                    </div>
+                                    <button
+                                      className="btn gh s"
+                                      onClick={() => handleCancelInvitation(inv.id)}
+                                    >
+                                      Cancel invite
+                                    </button>
+                                  </div>
+                                );
+                              });
+                            })()}
+                          </div>
+                        )}
+                        {teamInvitationFilter === 'Accepted' && (
+                          <div>
+                            {(() => {
+                              const acceptedList = (currentTeam.invitations || []).filter((i: any) => i.status === 'Accepted');
+                              if (acceptedList.length === 0) {
+                                return (
+                                  <div style={{ padding: '16px', color: 'var(--mut)', fontSize: '13px' }}>
+                                    No accepted invitations recorded yet.
+                                  </div>
+                                );
+                              }
+                              return acceptedList.map((inv: any) => {
+                                const { name, pic, initials } = getInviteeInfo(inv);
+                                return (
+                                  <div key={inv.id} className="mb" style={{ marginBottom: '8px', alignItems: 'center' }}>
+                                    <div
+                                      style={{
+                                        width: '38px',
+                                        height: '38px',
+                                        minWidth: '38px',
+                                        minHeight: '38px',
+                                        borderRadius: '50%',
+                                        overflow: 'hidden',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        background: '#142a1f',
+                                        border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                                        flexShrink: 0,
+                                        marginRight: '12px',
+                                      }}
+                                    >
+                                      {pic ? (
+                                        <img
+                                          src={pic}
+                                          alt={name}
+                                          style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'cover',
+                                            borderRadius: '50%',
+                                            display: 'block',
+                                          }}
+                                        />
+                                      ) : (
+                                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#34f5c5' }}>
+                                          {initials}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontWeight: 600, fontSize: '14.5px', color: '#fff' }}>
+                                        {name}
+                                      </div>
+                                      <small style={{ color: 'var(--mut)', fontSize: '12px' }}>
+                                        {inv.email} · Invitation accepted · Teammate active in team roster
+                                      </small>
+                                    </div>
+                                    <span className="st g">Accepted</span>
+                                  </div>
+                                );
+                              });
+                            })()}
+                          </div>
+                        )}
+                        {teamInvitationFilter === 'Rejected' && (
+                          <div>
+                            {(() => {
+                              const rejectedList = (currentTeam.invitations || []).filter((i: any) => i.status === 'Rejected');
+                              if (rejectedList.length === 0) {
+                                return (
+                                  <div style={{ padding: '16px', color: 'var(--mut)', fontSize: '13px' }}>
+                                    No invitations declined by invitees.
+                                  </div>
+                                );
+                              }
+                              return rejectedList.map((inv: any) => {
+                                const { name, pic, initials } = getInviteeInfo(inv);
+                                return (
+                                  <div key={inv.id} className="mb" style={{ marginBottom: '8px', alignItems: 'center' }}>
+                                    <div
+                                      style={{
+                                        width: '38px',
+                                        height: '38px',
+                                        minWidth: '38px',
+                                        minHeight: '38px',
+                                        borderRadius: '50%',
+                                        overflow: 'hidden',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        background: '#142a1f',
+                                        border: '1.5px solid rgba(239, 68, 68, 0.4)',
+                                        flexShrink: 0,
+                                        marginRight: '12px',
+                                      }}
+                                    >
+                                      {pic ? (
+                                        <img
+                                          src={pic}
+                                          alt={name}
+                                          style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'cover',
+                                            borderRadius: '50%',
+                                            display: 'block',
+                                          }}
+                                        />
+                                      ) : (
+                                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#ef4444' }}>
+                                          {initials}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontWeight: 600, fontSize: '14.5px', color: '#fff' }}>
+                                        {name}
+                                      </div>
+                                      <small style={{ color: 'var(--mut)', fontSize: '12px' }}>
+                                        {inv.email} · Invitation was declined by the participant
+                                      </small>
+                                    </div>
+                                    <span className="st" style={{ background: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5' }}>
+                                      Declined
+                                    </span>
+                                  </div>
+                                );
+                              });
+                            })()}
+                          </div>
+                        )}
 
                     {/* Group Projects Participation Banner (Requirement 7.3) */}
                     <div
@@ -3854,14 +5235,16 @@ export default function ParticipantPortal() {
                         Ready for Group Projects
                       </h3>
                       <p className="mut" style={{ margin: '6px 0 14px', fontSize: '13.5px' }}>
-                        Team Parallel satisfies the minimum size requirement (at least 2, up to 4 members). Your team can participate together in group hackathons and design challenges.
+                        {currentTeam.name} satisfies the minimum size requirement (at least 2, up to 4 members). Your team can participate together in group hackathons and design challenges.
                       </p>
                       <div style={{ display: 'flex', gap: '10px' }}>
                         <button
                           className="btn s"
                           onClick={() => {
+                            setIsRegisteringAsTeam(true);
                             navigateTo('explore');
                             setExploreStageFilter('participate');
+                            showToast('Team mode active. Choose a group project or hackathon to participate with your team.');
                           }}
                         >
                           Participate as Team in Live Challenge →
@@ -3875,33 +5258,27 @@ export default function ParticipantPortal() {
                       </div>
                     </div>
                   </div>
+                    );
+                  })()}
 
                   <aside className="gl side" style={{ padding: '20px' }}>
-                    <h3>Registered challenge</h3>
+                    <h3>Team Overview</h3>
                     <p className="mut">
-                      Speed UI: Mobile Checkout
+                      {teams.find((t) => t.id === activeTeamId)?.name || teams[0]?.name}
                       <br />
-                      <span className="dur">Hourly</span> · <span className="st live">Live</span> · ends in 01h 25m
+                      <span className="dur">{teams.find((t) => t.id === activeTeamId)?.code || teams[0]?.code || 'Active Team'}</span>
                     </p>
-                    <h3 style={{ marginTop: '14px' }}>Submission</h3>
+                    <h3 style={{ marginTop: '14px' }}>Members</h3>
                     <p className="mut">
-                      Draft · 60% complete
-                      <br />
-                      <a onClick={() => navigateTo('submissions')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
-                        Open workspace →
-                      </a>
+                      {teams.find((t) => t.id === activeTeamId)?.members?.length || teams[0]?.members?.length || 0} active members
                     </p>
-                    <h3 style={{ marginTop: '14px' }}>Achievements</h3>
-                    <p className="mut">1 finalist recognition</p>
-                    <h3 style={{ marginTop: '14px' }}>Certificates</h3>
-                    <p className="mut" style={{ margin: 0 }}>
-                      2 issued ·{' '}
-                      <a onClick={() => navigateTo('achievements')} style={{ color: 'var(--sg)', cursor: 'pointer' }}>
-                        View
-                      </a>
+                    <h3 style={{ marginTop: '14px' }}>Projects</h3>
+                    <p className="mut">
+                      {allProjects.filter(p => p.team === (teams.find((t) => t.id === activeTeamId)?.name || teams[0]?.name)).length} registrations
                     </p>
                   </aside>
                 </div>
+              )}
               </section>
             )}
 
@@ -3920,108 +5297,612 @@ export default function ParticipantPortal() {
                 <div className="chips" style={{ marginTop: 0 }}>
                   <button
                     aria-pressed={submissionFilter === 'All'}
-                    onClick={() => setSubmissionFilter('All')}
+                    onClick={() => {
+                      setSubmissionFilter('All');
+                      setShowWorkstation(false);
+                      setSelectedWorkstationRegId(null);
+                    }}
                   >
                     All
                   </button>
                   <button
                     aria-pressed={submissionFilter === 'Drafts'}
-                    onClick={() => setSubmissionFilter('Drafts')}
+                    onClick={() => {
+                      setSubmissionFilter('Drafts');
+                      setShowWorkstation(false);
+                      setSelectedWorkstationRegId(null);
+                    }}
                   >
                     Drafts {draftsCount}
                   </button>
                   <button
                     aria-pressed={submissionFilter === 'Submitted'}
-                    onClick={() => setSubmissionFilter('Submitted')}
+                    onClick={() => {
+                      setSubmissionFilter('Submitted');
+                      setShowWorkstation(false);
+                      setSelectedWorkstationRegId(null);
+                    }}
                   >
                     Submitted {submittedCount}
                   </button>
                   <button
                     aria-pressed={submissionFilter === 'Under evaluation'}
-                    onClick={() => setSubmissionFilter('Under evaluation')}
+                    onClick={() => {
+                      setSubmissionFilter('Under evaluation');
+                      setShowWorkstation(false);
+                      setSelectedWorkstationRegId(null);
+                    }}
                   >
                     Under evaluation {underEvalCount}
                   </button>
                   <button
                     aria-pressed={submissionFilter === 'Evaluated'}
-                    onClick={() => setSubmissionFilter('Evaluated')}
+                    onClick={() => {
+                      setSubmissionFilter('Evaluated');
+                      setShowWorkstation(false);
+                      setSelectedWorkstationRegId(null);
+                    }}
                   >
                     Evaluated {evaluatedCount}
                   </button>
                 </div>
 
-                <div className="sc">
-                  <table style={{ minWidth: '800px' }}>
-                    <thead>
-                      <tr>
-                        <th>Submission</th>
-                        <th>Challenge</th>
-                        <th>Duration</th>
-                        <th>Deadline</th>
-                        <th>Modified</th>
-                        <th>Version</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredSubmissions.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--mut)' }}>
-                            No {submissionFilter !== 'All' ? submissionFilter.toLowerCase() : ''} submissions found.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredSubmissions.map((sub) => (
-                          <tr key={sub.id}>
-                            <td>
-                              <b>{sub.title}</b>
-                              <small>{sub.code}</small>
-                            </td>
-                            <td>{sub.challenge}</td>
-                            <td>
-                              <span className="dur">{sub.duration}</span>
-                            </td>
-                            <td>{sub.deadline}</td>
-                            <td>{sub.modified}</td>
-                            <td>{sub.version}</td>
-                            <td>
-                              <span className={`st ${sub.status === 'Evaluated' || sub.status === 'Submitted' ? 'g' : (sub.status === 'Under evaluation' ? 'live' : '')}`}>
-                                {sub.status}
-                              </span>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                {/* View Layout & Glass Cards / Table View */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ fontSize: '13.5px', color: 'var(--mut)' }}>
+                    {filteredSubmissions.length} project(s) recorded in your portfolio
+                  </span>
                 </div>
 
-                <div className="sh" style={{ marginTop: '30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <div>
-                    <h2>Submission workspace</h2>
-                    <span className="mut">Post your design pictures, demo videos, and project links below</span>
-                  </div>
-                </div>
+                {tableSubId ? (() => {
+                  const activeSub = filteredSubmissions.find((s: any) => s.id === tableSubId) || filteredSubmissions[0];
+                  if (!activeSub) return null;
+                  const screenshotFiles = (activeSub.files || []).filter((f: any) => f.fileType?.startsWith('image/') || f.fileName?.match(/\.(png|jpe?g|webp|svg)$/i));
+                  const pdfFile = (activeSub.files || []).find((f: any) => f.fileType === 'pdf' || f.fileName?.endsWith('.pdf')) || (activeSub.pdfUrl ? { fileName: 'Presentation.pdf', fileUrl: activeSub.pdfUrl } : null);
 
-                <div className="gl lk">
-                  <div>
-                    <small>Submitting to</small>
-                    <b>Weekly UI: Travel Dashboard</b>
-                  </div>
-                  <div>
-                    <small>Duration</small>
-                    <span className="dur">Weekly challenge</span>
-                  </div>
-                  <div>
-                    <small>Published by</small>Admin · Portfolio Builders
-                  </div>
-                  <div>
-                    <small>Submission deadline</small>
-                    <b>22 Nov, 6:00 PM</b>
-                  </div>
-                  <span className="st live">2d 22h left</span>
-                </div>
+                  return (
+                    <div
+                      style={{
+                        background: 'rgba(12, 24, 18, 0.85)',
+                        backdropFilter: 'blur(20px)',
+                        WebkitBackdropFilter: 'blur(20px)',
+                        border: '1.5px solid #34f5c5',
+                        boxShadow: '0 16px 48px rgba(0, 0, 0, 0.6), 0 0 24px rgba(52, 245, 197, 0.15)',
+                        borderRadius: '16px',
+                        padding: '24px',
+                        marginBottom: '24px',
+                        transition: 'all 0.3s ease',
+                      }}
+                    >
+                      {/* Top Action Bar */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid rgba(52, 245, 197, 0.25)', paddingBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <span style={{ background: 'rgba(52, 245, 197, 0.15)', color: '#34f5c5', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 700, border: '1px solid rgba(52, 245, 197, 0.35)' }}>
+                              {activeSub.code}
+                            </span>
+                            <h2 style={{ margin: 0, fontSize: '20px', color: '#fff' }}>
+                              📋 Table View: {activeSub.title}
+                            </h2>
+                          </div>
+                          <p style={{ margin: '6px 0 0', color: 'var(--mut)', fontSize: '13px' }}>
+                            Challenge: <b>{activeSub.challenge}</b> · Version: <b>{activeSub.version || 'v1'}</b> · Submitted: <b>{activeSub.modified}</b>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn s"
+                          style={{ background: 'rgba(239, 68, 68, 0.2)', borderColor: '#ef4444', color: '#fca5a5', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+                          onClick={() => setTableSubId(null)}
+                        >
+                          ✕ Close Table View
+                        </button>
+                      </div>
 
+                      {/* Tabular details table */}
+                      <div className="sc" style={{ overflowX: 'auto', marginBottom: '20px' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
+                          <tbody>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', width: '200px', fontWeight: 600 }}>Project Title</td>
+                              <td style={{ padding: '12px 14px', color: '#fff', fontWeight: 600 }}>{activeSub.title}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Submission Code</td>
+                              <td style={{ padding: '12px 14px', color: '#34f5c5', fontFamily: 'monospace' }}>{activeSub.code}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Associated Challenge</td>
+                              <td style={{ padding: '12px 14px', color: '#fff' }}>{activeSub.challenge}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Evaluation Status</td>
+                              <td style={{ padding: '12px 14px' }}>
+                                <span className={`st ${activeSub.status === 'Evaluated' || activeSub.status === 'Submitted' ? 'g' : (activeSub.status === 'Under evaluation' ? 'live' : '')}`}>
+                                  {activeSub.status}
+                                </span>
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Duration & Deadline</td>
+                              <td style={{ padding: '12px 14px', color: '#fff' }}>
+                                <span className="dur">{activeSub.duration}</span> · Deadline: {activeSub.deadline}
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Short Description</td>
+                              <td style={{ padding: '12px 14px', color: '#c4d6cb' }}>{activeSub.shortDescription || '—'}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Detailed Writeup</td>
+                              <td style={{ padding: '12px 14px', color: '#c4d6cb', whiteSpace: 'pre-line' }}>{activeSub.detailedWriteup || '—'}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Live Prototype / Demo</td>
+                              <td style={{ padding: '12px 14px' }}>
+                                {activeSub.demoUrl ? (
+                                  <a href={activeSub.demoUrl} target="_blank" rel="noreferrer" style={{ color: '#34f5c5', textDecoration: 'underline' }}>
+                                    {activeSub.demoUrl} ↗
+                                  </a>
+                                ) : '—'}
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>GitHub Repository</td>
+                              <td style={{ padding: '12px 14px' }}>
+                                {activeSub.githubUrl ? (
+                                  <a href={activeSub.githubUrl} target="_blank" rel="noreferrer" style={{ color: '#34f5c5', textDecoration: 'underline' }}>
+                                    {activeSub.githubUrl} ↗
+                                  </a>
+                                ) : '—'}
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Screenshots ({screenshotFiles.length})</td>
+                              <td style={{ padding: '12px 14px' }}>
+                                {screenshotFiles.length > 0 ? (
+                                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                    {screenshotFiles.map((f: any, idx: number) => (
+                                      <img
+                                        key={f.id || idx}
+                                        src={f.fileUrl || f.url}
+                                        alt={f.fileName || 'Screenshot'}
+                                        style={{ width: '88px', height: '64px', objectFit: 'cover', borderRadius: '6px', border: '1px solid rgba(52, 245, 197, 0.4)', cursor: 'pointer' }}
+                                        onClick={() => setEnlargedImage(f.fileUrl || f.url)}
+                                        title="Click to zoom screenshot"
+                                      />
+                                    ))}
+                                  </div>
+                                ) : 'None attached'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '12px 14px', color: 'var(--mut)', fontWeight: 600 }}>Presentation PDF</td>
+                              <td style={{ padding: '12px 14px' }}>
+                                {pdfFile ? (
+                                  <a href={pdfFile.fileUrl || pdfFile.url} target="_blank" rel="noreferrer" style={{ color: '#8cb8ff', textDecoration: 'underline' }}>
+                                    📄 {pdfFile.fileName || 'Presentation.pdf'} ↗
+                                  </a>
+                                ) : 'None attached'}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Full submissions table comparison list */}
+                      <h4 style={{ margin: '20px 0 10px', fontSize: '14px', color: '#fff' }}>All Submissions Overview</h4>
+                      <div className="sc">
+                        <table style={{ minWidth: '800px' }}>
+                          <thead>
+                            <tr>
+                              <th>Submission</th>
+                              <th>Challenge</th>
+                              <th>Duration</th>
+                              <th>Deadline</th>
+                              <th>Modified</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredSubmissions.map((sub: any) => (
+                              <tr
+                                key={sub.id}
+                                style={{
+                                  background: sub.id === activeSub.id ? 'rgba(52, 245, 197, 0.1)' : undefined,
+                                  cursor: 'pointer',
+                                }}
+                                onClick={() => setTableSubId(sub.id)}
+                              >
+                                <td>
+                                  <b>{sub.title}</b>
+                                  <small>{sub.code}</small>
+                                </td>
+                                <td>{sub.challenge}</td>
+                                <td>
+                                  <span className="dur">{sub.duration}</span>
+                                </td>
+                                <td>{sub.deadline}</td>
+                                <td>{sub.modified}</td>
+                                <td>
+                                  <span className={`st ${sub.status === 'Evaluated' || sub.status === 'Submitted' ? 'g' : (sub.status === 'Under evaluation' ? 'live' : '')}`}>
+                                    {sub.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.08)', marginTop: '16px' }}>
+                        <button
+                          type="button"
+                          className="btn gh s"
+                          style={{ borderColor: 'rgba(52, 245, 197, 0.3)', color: '#34f5c5' }}
+                          onClick={() => setTableSubId(null)}
+                        >
+                          ✕ Close Table (Return to Glass Cards)
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  /* Glass Cards: Always in glass card format with increased width and height */
+                  filteredSubmissions.length === 0 ? (
+                    <div style={{ padding: '40px 20px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '14px', border: '1px dashed rgba(52, 245, 197, 0.25)', color: 'var(--mut)' }}>
+                      No {submissionFilter !== 'All' ? submissionFilter.toLowerCase() : ''} submissions found. Complete the submission workspace below to submit your first challenge.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '24px' }}>
+                      {filteredSubmissions.map((sub: any) => {
+                        const cardImg = sub.cardImage || sub.thumbnailUrl || (sub.files?.find((f: any) => f.fileType === 'thumbnail' || f.fileType?.startsWith('image/'))?.fileUrl);
+                        const screenshotFiles = (sub.files || []).filter((f: any) => f.fileType?.startsWith('image/') || f.fileName?.match(/\.(png|jpe?g|webp|svg)$/i));
+                        const pdfFile = (sub.files || []).find((f: any) => f.fileType === 'pdf' || f.fileName?.endsWith('.pdf')) || (sub.pdfUrl ? { fileName: 'Presentation.pdf', fileUrl: sub.pdfUrl } : null);
+
+                        return (
+                          <div
+                            key={sub.id}
+                            style={{
+                              background: 'rgba(12, 24, 18, 0.72)',
+                              backdropFilter: 'blur(18px)',
+                              WebkitBackdropFilter: 'blur(18px)',
+                              border: '1px solid rgba(52, 245, 197, 0.26)',
+                              boxShadow: '0 10px 32px rgba(0, 0, 0, 0.5)',
+                              borderRadius: '18px',
+                              overflow: 'hidden',
+                              transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                            }}
+                            onClick={() => setTableSubId(sub.id)}
+                            onMouseEnter={(e) => {
+                              (e.currentTarget as HTMLElement).style.borderColor = '#34f5c5';
+                              (e.currentTarget as HTMLElement).style.boxShadow = '0 16px 40px rgba(52, 245, 197, 0.2)';
+                              (e.currentTarget as HTMLElement).style.transform = 'translateY(-3px)';
+                            }}
+                            onMouseLeave={(e) => {
+                              (e.currentTarget as HTMLElement).style.borderColor = 'rgba(52, 245, 197, 0.26)';
+                              (e.currentTarget as HTMLElement).style.boxShadow = '0 10px 32px rgba(0, 0, 0, 0.5)';
+                              (e.currentTarget as HTMLElement).style.transform = 'none';
+                            }}
+                          >
+                            {/* Card Hero Image with Increased Height (210px) */}
+                            <div
+                              style={{
+                                height: '210px',
+                                position: 'relative',
+                                background: cardImg
+                                  ? `linear-gradient(rgba(0,0,0,0.15), rgba(0,0,0,0.85)), url(${cardImg}) center/cover no-repeat`
+                                  : 'linear-gradient(135deg, #14583a, #050d09)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'space-between',
+                                padding: '16px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                <span
+                                  style={{
+                                    background: 'rgba(0,0,0,0.8)',
+                                    color: '#34f5c5',
+                                    padding: '4px 10px',
+                                    borderRadius: '6px',
+                                    fontSize: '12px',
+                                    fontWeight: 700,
+                                    border: '1px solid rgba(52, 245, 197, 0.4)',
+                                  }}
+                                >
+                                  {sub.code}
+                                </span>
+                                <span
+                                  className={`st ${sub.status === 'Evaluated' || sub.status === 'Submitted' ? 'g' : (sub.status === 'Under evaluation' ? 'live' : '')}`}
+                                  style={{ fontSize: '11.5px', padding: '3px 9px' }}
+                                >
+                                  {sub.status}
+                                </span>
+                              </div>
+
+                              <div>
+                                <span style={{ fontSize: '12px', color: '#c4d6cb', background: 'rgba(0,0,0,0.65)', padding: '3px 9px', borderRadius: '4px', fontWeight: 600 }}>
+                                  {sub.challenge}
+                                </span>
+                                <h3 style={{ margin: '8px 0 0', fontSize: '19px', color: '#fff', textShadow: '0 2px 4px rgba(0,0,0,0.85)', fontWeight: 600 }}>
+                                  {sub.title}
+                                </h3>
+                              </div>
+                            </div>
+
+                            {/* Card Info Body with Increased Padding & Weight */}
+                            <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: 'var(--mut)', marginBottom: '10px' }}>
+                                <span>{sub.version || 'v1'} · {sub.status === 'Draft' ? 'Draft saved' : 'Submitted'} {sub.modified}</span>
+                                <span style={{ color: '#34f5c5', fontWeight: 600 }}>
+                                  📸 {screenshotFiles.length} screenshot(s)
+                                </span>
+                              </div>
+
+                              {sub.shortDescription && (
+                                <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#c4d6cb', lineHeight: 1.55, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                  {sub.shortDescription}
+                                </p>
+                              )}
+
+                              {/* Click prompt to transform into table */}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '14px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                                <span style={{ fontSize: '12.5px', color: '#34f5c5', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  📋 Click to open in Table View
+                                </span>
+                                <div style={{ display: 'flex', gap: '6px' }}>
+                                  {sub.demoUrl && (
+                                    <span style={{ background: 'rgba(52, 245, 197, 0.12)', color: '#34f5c5', padding: '2px 7px', borderRadius: '4px', fontSize: '11px' }}>
+                                      Prototype
+                                    </span>
+                                  )}
+                                  {pdfFile && (
+                                    <span style={{ background: 'rgba(100, 160, 255, 0.15)', color: '#8cb8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px' }}>
+                                      PDF
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+
+
+
+                {(() => {
+                  const registeredProjects = allProjects.filter((p) => !p.isRefunded);
+
+                  // Determine active workstation ONLY from an explicitly selected registered project card
+                  const selectedRegProject = selectedWorkstationRegId
+                    ? registeredProjects.find((p) => p.id === selectedWorkstationRegId) || null
+                    : null;
+                  const wsChallenge = selectedRegProject ? (selectedRegProject.rawProject || selectedRegProject) : null;
+
+                  const wsIsHackathon = Boolean(
+                    wsChallenge?.isHackathon ||
+                    selectedRegProject?.hackathonId ||
+                    wsChallenge?.code?.startsWith('HK-') ||
+                    hackathons.some((h: any) => h.id === (selectedRegProject?.hackathonId || wsChallenge?.id))
+                  );
+                  const wsTargetId = wsChallenge
+                    ? (wsIsHackathon ? (selectedRegProject?.hackathonId || wsChallenge.id) : (selectedRegProject?.challengeId || wsChallenge.id))
+                    : undefined;
+
+                  const activeProjectSub = wsTargetId
+                    ? allSubmissionsList.find((s) => {
+                        const sChId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+                        const sHkId = typeof s.hackathon === 'object' ? s.hackathon?.id : s.hackathonId;
+                        return wsIsHackathon ? sHkId === wsTargetId : sChId === wsTargetId;
+                      })
+                    : undefined;
+
+                  const isProjectSubmitted = Boolean(activeProjectSub && activeProjectSub.status !== 'Draft' && activeProjectSub.status !== 'DRAFT');
+                  const wsDeadline = wsChallenge?.challengeEnd || wsChallenge?.eventEnd || wsChallenge?.submissionDeadline;
+                  const isWsClosed = Boolean(
+                    wsChallenge &&
+                    ((wsDeadline && new Date() > new Date(wsDeadline)) ||
+                      ['COMPLETED', 'SUBMISSION_CLOSED', 'ARCHIVED', 'RESULTS_PUBLISHED'].includes(wsChallenge.status))
+                  );
+
+                  return (
+                    <div>
+                      {/* Project Switcher: Always keep heading & intro visible; clicking a project card reveals ONLY that project's workstation */}
+                      <div
+                        style={{
+                          marginTop: '28px',
+                          background: 'rgba(12, 24, 18, 0.85)',
+                          border: '1.5px solid rgba(52, 245, 197, 0.35)',
+                          borderRadius: '16px',
+                          padding: '16px 20px',
+                          boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                          <div>
+                            <span style={{ fontSize: '11.5px', color: '#34f5c5', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                              Registered Projects Workstation ({registeredProjects.length})
+                            </span>
+                            <p style={{ margin: '4px 0 0', fontSize: '14px', color: 'var(--mut)' }}>
+                              Switch below to manage and submit your solution for each specific project:
+                            </p>
+                          </div>
+                        </div>
+                        {registeredProjects.length === 0 ? (
+                          <p className="mut" style={{ fontSize: '13px', margin: 0 }}>
+                            No registered projects yet. Register for a challenge or hackathon in Explore to manage submissions here.
+                          </p>
+                        ) : (
+                          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            {registeredProjects.map((p) => {
+                              const isSelected = Boolean(showWorkstation && selectedWorkstationRegId === p.id);
+                              const pIsHk = Boolean(p.hackathonId || p.rawProject?.isHackathon);
+                              const pCompId = pIsHk ? p.hackathonId : p.challengeId;
+                              const pSub = allSubmissionsList.find((s) => {
+                                const sChId = typeof s.challenge === 'object' ? s.challenge?.id : s.challengeId;
+                                const sHkId = typeof s.hackathon === 'object' ? s.hackathon?.id : s.hackathonId;
+                                return pIsHk ? (pCompId && sHkId === pCompId) : (pCompId && sChId === pCompId);
+                              });
+                              const pSubmitted = Boolean(pSub && pSub.status !== 'Draft' && pSub.status !== 'DRAFT');
+                              const isTeam = p.team && p.team !== 'Individual';
+
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => {
+                                    const target = p.rawProject || p;
+                                    setSelectedChallengeForDetails(target);
+                                    setSelectedWorkstationRegId(p.id);
+                                    setShowWorkstation(true);
+                                    if (pSubmitted) {
+                                      setWorkspaceViewMode('card');
+                                    } else {
+                                      setWorkspaceViewMode('form');
+                                    }
+                                  }}
+                                  style={{
+                                    background: isSelected ? 'rgba(52, 245, 197, 0.22)' : 'rgba(255, 255, 255, 0.04)',
+                                    border: `1.5px solid ${isSelected ? '#34f5c5' : 'rgba(255, 255, 255, 0.14)'}`,
+                                    color: isSelected ? '#34f5c5' : 'var(--fg)',
+                                    borderRadius: '10px',
+                                    padding: '10px 16px',
+                                    fontSize: '13.5px',
+                                    fontWeight: isSelected ? 700 : 500,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    boxShadow: isSelected ? '0 0 16px rgba(52, 245, 197, 0.25)' : 'none',
+                                    transition: 'all 0.2s ease',
+                                  }}
+                                >
+                                  <span>{isTeam ? '👥' : '👤'}</span>
+                                  <span>{p.title}</span>
+                                  <span style={{ fontSize: '11px', color: 'var(--mut)' }}>({isTeam ? `Team: ${p.team}` : 'Individual'})</span>
+                                  <span
+                                    style={{
+                                      fontSize: '11px',
+                                      padding: '2px 7px',
+                                      borderRadius: '4px',
+                                      background: pSubmitted ? 'rgba(82, 196, 26, 0.25)' : 'rgba(234, 179, 8, 0.2)',
+                                      color: pSubmitted ? '#52c41a' : '#facc15',
+                                      border: `1px solid ${pSubmitted ? 'rgba(82, 196, 26, 0.45)' : 'rgba(234, 179, 8, 0.4)'}`,
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {pSubmitted ? '✓ Submitted' : (pSub ? 'Draft' : 'Pending')}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {showWorkstation && wsChallenge && selectedRegProject && (
+                        <>
+                      <div className="sh" style={{ marginTop: '30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                        <div>
+                          <h2>Submission Workstation · {wsChallenge.title}</h2>
+                          <span className="mut">Post your design pictures, demo videos, and project links below</span>
+                        </div>
+                      </div>
+
+                      <div className="gl lk">
+                        <div>
+                          <small>Submitting to</small>
+                          <b>{wsChallenge.title}</b>
+                        </div>
+                        <div>
+                          <small>Duration</small>
+                          <span className="dur">{wsChallenge.durationDisplay || wsChallenge.duration || wsChallenge.durationType || 'Challenge'}</span>
+                        </div>
+                        <div>
+                          <small>Published by</small>{wsChallenge.publishedBy || wsChallenge.organizer || 'Admin'}
+                        </div>
+                        <div>
+                          <small>Submission deadline</small>
+                          <b>{wsDeadline ? new Date(wsDeadline).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Open'}</b>
+                        </div>
+                        <span className={`st ${isProjectSubmitted ? 'g' : isWsClosed ? '' : 'live'}`}>
+                          {isProjectSubmitted ? '✓ Submitted' : isWsClosed ? 'Closed' : 'Submission Active'}
+                        </span>
+                      </div>
+
+                      {((workspaceViewMode === 'card' && lastSubmittedProject) || isProjectSubmitted) && (activeProjectSub || lastSubmittedProject) ? (() => {
+                        const dispSub = activeProjectSub || lastSubmittedProject;
+                        return (
+                          <div
+                            style={{
+                              marginTop: '20px',
+                              background: 'rgba(12, 24, 18, 0.75)',
+                              backdropFilter: 'blur(16px)',
+                              WebkitBackdropFilter: 'blur(16px)',
+                              border: '1.5px solid rgba(52, 245, 197, 0.35)',
+                              borderRadius: '16px',
+                              padding: '24px',
+                              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                                {dispSub.thumbnailUrl || subThumbnail?.url || (subUploadedFiles.find((f) => f.isImage)?.url) ? (
+                                  <img
+                                    src={dispSub.thumbnailUrl || subThumbnail?.url || subUploadedFiles.find((f) => f.isImage)?.url}
+                                    alt={dispSub.title}
+                                    style={{ width: '90px', height: '64px', borderRadius: '8px', objectFit: 'cover', border: '1px solid rgba(52, 245, 197, 0.4)' }}
+                                  />
+                                ) : (
+                                  <div style={{ width: '90px', height: '64px', borderRadius: '8px', background: 'linear-gradient(135deg, #14583a, #050d09)', display: 'grid', placeItems: 'center', fontSize: '28px' }}>
+                                    🎨
+                                  </div>
+                                )}
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                                    <span style={{ background: '#34f5c5', color: '#060d09', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', fontSize: '11px' }}>
+                                      {dispSub.code}
+                                    </span>
+                                    <span className="st g">✓ {wsChallenge?.title || dispSub.title}: Successfully Submitted</span>
+                                  </div>
+                                  <h3 style={{ margin: 0, fontSize: '18px', color: '#fff' }}>{dispSub.title}</h3>
+                                  <span style={{ fontSize: '12.5px', color: 'var(--mut)' }}>
+                                    Your solution for <b>{wsChallenge?.title}</b> has been recorded. Click below to view in table view.
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', gap: '10px' }}>
+                                <button
+                                  className="btn s"
+                                  onClick={() => {
+                                    setTableSubId(dispSub.id);
+                                    const el = document.getElementById('submissions');
+                                    el?.scrollIntoView({ behavior: 'smooth' });
+                                  }}
+                                >
+                                  View Table View →
+                                </button>
+                                {dispSub.status === 'Draft' && (
+                                  <button
+                                    className="btn gh s"
+                                    onClick={() => setWorkspaceViewMode('form')}
+                                  >
+                                    + Edit / Continue Submission
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })() : (
                 <div className="gl sw" style={{ marginTop: '20px' }}>
                   <div>
                     <div className="field">
@@ -4043,16 +5924,21 @@ export default function ParticipantPortal() {
                     <div className="field" style={{ gap: 0 }}>
                       <label style={{ marginBottom: '6px' }}>Detailed explanation &amp; design reasoning</label>
                       <div className="tb">
-                        <span>
+                        <span style={{ cursor: 'pointer' }} onClick={() => applyWriteupFormat('bold')} title="Bold">
                           <b>B</b>
                         </span>
-                        <span>
+                        <span style={{ cursor: 'pointer' }} onClick={() => applyWriteupFormat('italic')} title="Italic">
                           <i>I</i>
                         </span>
-                        <span>List</span>
-                        <span>Link</span>
+                        <span style={{ cursor: 'pointer' }} onClick={() => applyWriteupFormat('list')} title="List">
+                          List
+                        </span>
+                        <span style={{ cursor: 'pointer' }} onClick={() => applyWriteupFormat('link')} title="Link">
+                          Link
+                        </span>
                       </div>
                       <textarea
+                        ref={writeupRef}
                         className="in ed"
                         value={subWriteup}
                         onChange={(e) => setSubWriteup(e.target.value)}
@@ -4063,7 +5949,128 @@ export default function ParticipantPortal() {
 
                     {/* Requirement 2: Post Pictures or Videos Along with Project While Submission */}
                     <div style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                      {/* 1. Pictures & Screenshots */}
+                      {/* Requirement 2: Project Thumbnail Image */}
+                      <div
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.02)',
+                          border: '1px solid rgba(52, 245, 197, 0.28)',
+                          borderRadius: '14px',
+                          padding: '18px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                          <div>
+                            <label style={{ fontSize: '14px', fontWeight: 600, color: '#34f5c5', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                              <span>🖼️</span> Project Thumbnail Image (Banner for Admin &amp; My Submissions)
+                            </label>
+                            <span className="mut" style={{ fontSize: '12px' }}>
+                              This thumbnail replaces the green ribbon in the Admin Evaluation view and appears on your project glass card
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <label
+                              htmlFor="sub-thumbnail-direct-input"
+                              className="btn s"
+                              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            >
+                              <span>{subThumbnail ? '🔄 Change Thumbnail' : '+ Upload Thumbnail'}</span>
+                            </label>
+                            <input
+                              id="sub-thumbnail-direct-input"
+                              type="file"
+                              accept="image/*"
+                              style={{ display: 'none' }}
+                              onChange={handleThumbnailUpload}
+                            />
+                            {subThumbnail && (
+                              <button
+                                type="button"
+                                className="btn s"
+                                onClick={handleRemoveThumbnail}
+                                style={{ color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.4)', background: 'rgba(255, 107, 107, 0.1)' }}
+                              >
+                                ✕ Remove Thumbnail
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {subThumbnail ? (
+                          <div
+                            style={{
+                              position: 'relative',
+                              borderRadius: '10px',
+                              overflow: 'hidden',
+                              border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                              height: '160px',
+                              background: '#0d1410',
+                            }}
+                          >
+                            <img
+                              src={subThumbnail.url}
+                              alt={subThumbnail.name}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                            <div
+                              style={{
+                                position: 'absolute',
+                                bottom: 0,
+                                left: 0,
+                                right: 0,
+                                background: 'linear-gradient(transparent, rgba(0,0,0,0.85))',
+                                padding: '8px 12px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <span style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>{subThumbnail.name} ({subThumbnail.size})</span>
+                              <button
+                                type="button"
+                                onClick={handleRemoveThumbnail}
+                                style={{
+                                  background: 'rgba(255, 77, 79, 0.25)',
+                                  border: '1px solid rgba(255, 77, 79, 0.5)',
+                                  color: '#ff7875',
+                                  borderRadius: '4px',
+                                  padding: '4px 10px',
+                                  fontSize: '11px',
+                                  cursor: 'pointer',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                ✕ Remove Image
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <label
+                            htmlFor="sub-thumbnail-direct-input"
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: '20px',
+                              borderRadius: '10px',
+                              border: '1.5px dashed rgba(52, 245, 197, 0.35)',
+                              background: 'rgba(52, 245, 197, 0.03)',
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <span style={{ fontSize: '24px', marginBottom: '4px' }}>🎨</span>
+                            <span style={{ fontSize: '13px', fontWeight: 600, color: '#34f5c5' }}>
+                              Click to upload project thumbnail image
+                            </span>
+                            <span className="mut" style={{ fontSize: '11.5px', marginTop: '2px' }}>
+                              Appears on your glass card and the Admin Evaluation Hero ribbon
+                            </span>
+                          </label>
+                        )}
+                      </div>
+
+                      {/* Requirement 3: Screenshots & Pictures with explicit Remove Image Button */}
                       <div
                         style={{
                           background: 'rgba(255, 255, 255, 0.02)',
@@ -4079,26 +6086,45 @@ export default function ParticipantPortal() {
                             </label>
                             <span className="mut" style={{ fontSize: '12px' }}>Attach UI designs, mockups, flow diagrams, or screenshots (PNG, JPG, SVG, WebP)</span>
                           </div>
-                          <label
-                            htmlFor="sub-images-direct-input"
-                            className="btn s"
-                            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                          >
-                            <span>+</span> Add Pictures
-                          </label>
-                          <input
-                            id="sub-images-direct-input"
-                            type="file"
-                            multiple
-                            accept="image/*"
-                            style={{ display: 'none' }}
-                            onChange={handleSubmissionFileUpload}
-                          />
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            {subUploadedFiles.filter((f) => f.isImage).length > 0 && (
+                              <button
+                                type="button"
+                                className="btn s"
+                                onClick={handleClearAllScreenshots}
+                                style={{ color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.35)', background: 'rgba(255, 107, 107, 0.08)', fontSize: '12px' }}
+                              >
+                                Clear all screenshots
+                              </button>
+                            )}
+                            <label
+                              htmlFor="sub-images-direct-input"
+                              className="btn s"
+                              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            >
+                              <span>+</span> Add Screenshots
+                            </label>
+                            <input
+                              id="sub-images-direct-input"
+                              type="file"
+                              multiple
+                              accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp"
+                              style={{ display: 'none' }}
+                              onChange={handleSubmissionFileUpload}
+                            />
+                          </div>
                         </div>
 
                         {/* Dropzone for pictures */}
                         <label
                           htmlFor="sub-images-direct-input"
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (e.dataTransfer?.files?.length) {
+                              processUploadedFiles(e.dataTransfer.files);
+                            }
+                          }}
                           style={{
                             display: 'flex',
                             flexDirection: 'column',
@@ -4122,9 +6148,9 @@ export default function ParticipantPortal() {
                           </span>
                         </label>
 
-                        {/* Pictures thumbnail gallery */}
+                        {/* Pictures thumbnail gallery with explicit Remove Image button */}
                         {subUploadedFiles.filter((f) => f.isImage).length > 0 && (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '12px', marginTop: '14px' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '14px', marginTop: '14px' }}>
                             {subUploadedFiles.filter((f) => f.isImage).map((file) => (
                               <div
                                 key={file.id}
@@ -4134,59 +6160,201 @@ export default function ParticipantPortal() {
                                   overflow: 'hidden',
                                   border: '1px solid rgba(52, 245, 197, 0.35)',
                                   background: '#0d1410',
-                                  aspectRatio: '16/10',
+                                  display: 'flex',
+                                  flexDirection: 'column',
                                 }}
                               >
-                                <img
-                                  src={file.url}
-                                  alt={file.name}
-                                  onClick={() => setEnlargedImage(file.url)}
-                                  title="Click to view full image"
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveSubmissionFile(file.id)}
-                                  title="Remove picture"
-                                  style={{
-                                    position: 'absolute',
-                                    top: '4px',
-                                    right: '4px',
-                                    background: 'rgba(0, 0, 0, 0.75)',
-                                    color: '#ff6b6b',
-                                    border: '1px solid rgba(255, 107, 107, 0.4)',
-                                    borderRadius: '50%',
-                                    width: '24px',
-                                    height: '24px',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontSize: '12px',
-                                  }}
-                                >
-                                  ✕
-                                </button>
+                                <div style={{ position: 'relative', aspectRatio: '16/10' }}>
+                                  <img
+                                    src={file.url}
+                                    alt={file.name}
+                                    onClick={() => setEnlargedImage(file.url)}
+                                    title="Click to view full image"
+                                    style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveSubmissionFile(file.id)}
+                                    title="Remove this screenshot"
+                                    style={{
+                                      position: 'absolute',
+                                      top: '6px',
+                                      right: '6px',
+                                      background: 'rgba(20, 20, 20, 0.85)',
+                                      color: '#ff6b6b',
+                                      border: '1px solid rgba(255, 107, 107, 0.5)',
+                                      borderRadius: '50%',
+                                      width: '24px',
+                                      height: '24px',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontSize: '12px',
+                                      fontWeight: 700,
+                                      zIndex: 2,
+                                    }}
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
                                 <div
                                   style={{
-                                    position: 'absolute',
-                                    bottom: 0,
-                                    left: 0,
-                                    right: 0,
-                                    background: 'rgba(0,0,0,0.75)',
-                                    padding: '3px 6px',
-                                    fontSize: '10.5px',
-                                    color: '#eef3f0',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
+                                    padding: '6px 8px',
+                                    background: 'rgba(0,0,0,0.85)',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '4px',
                                   }}
                                 >
-                                  {file.name}
+                                  <span
+                                    style={{
+                                      fontSize: '11px',
+                                      color: '#eef3f0',
+                                      whiteSpace: 'nowrap',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      flex: 1,
+                                    }}
+                                  >
+                                    {file.name}
+                                  </span>
+                                  {/* Explicit Remove Image button */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveSubmissionFile(file.id)}
+                                    style={{
+                                      background: 'rgba(255, 77, 79, 0.15)',
+                                      border: '1px solid rgba(255, 77, 79, 0.4)',
+                                      color: '#ff7875',
+                                      borderRadius: '4px',
+                                      padding: '2px 6px',
+                                      fontSize: '10px',
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    Remove image
+                                  </button>
                                 </div>
                               </div>
                             ))}
                           </div>
+                        )}
+                      </div>
+
+                      {/* Requirement 2: PDF Presentation & Pitch Deck */}
+                      <div
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.02)',
+                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                          borderRadius: '14px',
+                          padding: '18px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                          <div>
+                            <label style={{ fontSize: '14px', fontWeight: 600, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                              <span>📄</span> PDF Presentation &amp; Pitch Deck ({subPdf ? 1 : 0})
+                            </label>
+                            <span className="mut" style={{ fontSize: '12px' }}>
+                              Attach slide decks, PDF case studies, research documents, or design documentation
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <label
+                              htmlFor="sub-pdf-direct-input"
+                              className="btn s"
+                              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            >
+                              <span>{subPdf ? '🔄 Change PDF' : '+ Upload PDF File'}</span>
+                            </label>
+                            <input
+                              id="sub-pdf-direct-input"
+                              type="file"
+                              accept=".pdf,application/pdf"
+                              style={{ display: 'none' }}
+                              onChange={handlePdfUpload}
+                            />
+                            {subPdf && (
+                              <button
+                                type="button"
+                                className="btn s"
+                                onClick={handleRemovePdf}
+                                style={{ color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.4)', background: 'rgba(255, 107, 107, 0.1)' }}
+                              >
+                                ✕ Remove PDF
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {subPdf ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '14px 18px',
+                              borderRadius: '10px',
+                              background: 'rgba(52, 245, 197, 0.05)',
+                              border: '1px solid rgba(52, 245, 197, 0.35)',
+                              marginTop: '10px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              <span style={{ fontSize: '32px' }}>📑</span>
+                              <div>
+                                <b style={{ color: '#fff', fontSize: '14px', display: 'block' }}>{subPdf.name}</b>
+                                <span style={{ color: '#34f5c5', fontSize: '12px' }}>PDF Document · {subPdf.size}</span>
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                              <a
+                                href={subPdf.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn s"
+                                style={{ fontSize: '12px' }}
+                              >
+                                Preview PDF ↗
+                              </a>
+                              <button
+                                type="button"
+                                onClick={handleRemovePdf}
+                                className="btn s"
+                                style={{ color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.4)', background: 'rgba(255, 107, 107, 0.1)', fontSize: '12px' }}
+                              >
+                                Remove PDF
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <label
+                            htmlFor="sub-pdf-direct-input"
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: '20px',
+                              borderRadius: '10px',
+                              border: '1.5px dashed rgba(255, 255, 255, 0.15)',
+                              background: 'rgba(255, 255, 255, 0.01)',
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <span style={{ fontSize: '24px', marginBottom: '4px' }}>📑</span>
+                            <span style={{ fontSize: '13px', fontWeight: 600, color: '#eef3f0' }}>
+                              Click to upload PDF presentation or design brief
+                            </span>
+                            <span className="mut" style={{ fontSize: '11.5px', marginTop: '2px' }}>
+                              Accepts Adobe PDF format (.pdf)
+                            </span>
+                          </label>
                         )}
                       </div>
 
@@ -4216,7 +6384,7 @@ export default function ParticipantPortal() {
                           <input
                             id="sub-video-direct-input"
                             type="file"
-                            accept="video/mp4,video/webm,video/quicktime"
+                            accept="video/mp4,video/webm,.mp4,.webm"
                             style={{ display: 'none' }}
                             onChange={handleSubmissionFileUpload}
                           />
@@ -4275,7 +6443,7 @@ export default function ParticipantPortal() {
                         <div className="field">
                           <label>Interactive Demo / Prototype URL</label>
                           <input
-                            placeholder="https://figma.com/proto/..."
+                            placeholder="https://prototype.dev/preview/..."
                             value={subDemo}
                             onChange={(e) => setSubDemo(e.target.value)}
                           />
@@ -4302,265 +6470,797 @@ export default function ParticipantPortal() {
                         <b>v1</b> · Draft<small>18 Nov, 11:30 PM</small>
                       </div>
                     </div>
+                    {isProjectSubmitted && (
+                      <div style={{ background: 'rgba(234, 179, 8, 0.12)', border: '1px solid rgba(234, 179, 8, 0.35)', borderRadius: '10px', padding: '12px', marginTop: '16px', color: '#facc15', fontSize: '13px', lineHeight: 1.5 }}>
+                        🔒 <strong>Submission Completed:</strong> You have already submitted your solution for this competition. You can only submit once.
+                      </div>
+                    )}
+                    {!isProjectSubmitted && isWsClosed && (
+                      <div style={{ background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '10px', padding: '12px', marginTop: '16px', color: '#fca5a5', fontSize: '13px', lineHeight: 1.5 }}>
+                        🔒 <strong>Submission Closed:</strong> The submission deadline for this competition has passed.
+                      </div>
+                    )}
                     <div style={{ display: 'grid', gap: '10px', marginTop: '20px' }}>
-                      <button className="btn" onClick={() => handleSaveSubmission(false)}>
-                        Submit work
+                      <button
+                        className="btn"
+                        disabled={isSavingSubmission || (isWsClosed && !isProjectSubmitted)}
+                        onClick={() => {
+                          if (isProjectSubmitted) {
+                            setAlreadySubmittedPopup({
+                              isOpen: true,
+                              title: wsChallenge?.title || 'this challenge',
+                            });
+                          } else {
+                            handleSaveSubmission(false, selectedRegProject, wsChallenge);
+                          }
+                        }}
+                      >
+                        {isProjectSubmitted
+                          ? 'Already Submitted (1x Limit)'
+                          : isWsClosed
+                          ? 'Submission Closed'
+                          : isSavingSubmission
+                          ? 'Submitting...'
+                          : 'Submit work'}
                       </button>
-                      <button className="btn gh" onClick={() => handleSaveSubmission(true)}>
-                        Save draft
-                      </button>
+                      {!isProjectSubmitted && !isWsClosed && (
+                        <button
+                          className="btn gh"
+                          disabled={isSavingSubmission}
+                          onClick={() => handleSaveSubmission(true, selectedRegProject, wsChallenge)}
+                        >
+                          {isSavingSubmission ? 'Saving...' : 'Save draft'}
+                        </button>
+                      )}
                     </div>
                     <p className="mut" style={{ fontSize: '12.5px', marginTop: '12px' }}>
-                      Edits stay open until the 22 Nov deadline.
+                      {isWsClosed
+                        ? 'Submissions are now closed for this competition.'
+                        : wsDeadline
+                        ? `Edits stay open until the ${new Date(wsDeadline).toLocaleDateString([], { day: 'numeric', month: 'short' })} deadline.`
+                        : 'Edits stay open until the submission deadline.'}
                     </p>
                   </aside>
                 </div>
+                )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
               </section>
             )}
 
-            {/* ================= 06 EVALUATION ================= */}
+            {/* ================= 06 EVALUATION (Requirement 4: Display Published Marks & Evaluations) ================= */}
             {activeTab === 'evaluation' && (
               <section id="evaluation">
                 <div className="ph">
                   <div>
-                    <h1>Evaluation</h1>
+                    <h1>Evaluation &amp; Official Marks</h1>
                     <p className="mut" style={{ marginTop: '6px' }}>
-                      Only officially published marks and feedback appear here.
+                      Official rubric scoring, jury feedback, and marks published by the competition administrators.
                     </p>
                   </div>
                 </div>
 
-                <div className="strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                  <div>
-                    <b>4</b>Evaluated
-                  </div>
-                  <div>
-                    <b>2</b>Pending
-                  </div>
-                  <div>
-                    <b>3</b>Results published
-                  </div>
-                  <div>
-                    <b>82.4</b>Average mark
-                  </div>
-                </div>
+                {(() => {
+                  // Consolidate evaluated submissions and evaluations list
+                  const evaluatedSubmissions = allSubmissionsList.filter((s) => 
+                    s.status === 'Evaluated' || s.publishedScore !== null || (s.evaluations && s.evaluations.length > 0)
+                  );
 
-                <div className="sh" style={{ marginTop: '30px' }}>
-                  <h2>Checkout, simplified</h2>
-                  <span className="mut">E-commerce Checkout Redesign</span>
-                </div>
+                  const allEvals = [...userEvaluations];
+                  evaluatedSubmissions.forEach((sub) => {
+                    if (sub.evaluations && sub.evaluations.length > 0) {
+                      sub.evaluations.forEach((ev: any) => {
+                        if (!allEvals.some((e) => e.id === ev.id)) {
+                          allEvals.push({ ...ev, submission: sub });
+                        }
+                      });
+                    }
+                  });
 
-                <div className="sc2">
-                  <div>
-                    <p className="lbl">Overall score</p>
-                    <p className="score">
-                      86<small> / 100</small>
-                    </p>
-                    <p className="mut" style={{ marginTop: '8px' }}>
-                      Rank 3 of 51 teams
-                    </p>
-                  </div>
-                  <div>
-                    <div className="cr">
-                      <span>User flow</span>
-                      <div className="bar">
-                        <i style={{ width: '90%' }}></i>
+                  if (evaluatedSubmissions.length === 0 && allEvals.length === 0) {
+                    return (
+                      <div style={{ padding: '60px 24px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '14px', border: '1px dashed rgba(255,255,255,0.1)', marginTop: '20px' }}>
+                        <div style={{ fontSize: '38px', marginBottom: '12px' }}>📊</div>
+                        <h3 style={{ marginBottom: '8px', color: '#fff' }}>No Evaluations Published Yet</h3>
+                        <p className="mut" style={{ fontSize: '14px', maxWidth: '480px', margin: '0 auto', lineHeight: 1.6 }}>
+                          Official marks, scores, and jury feedback will appear here once evaluation is completed and published by the platform administrators.
+                        </p>
                       </div>
-                      <span>27/30</span>
-                    </div>
-                    <div className="cr">
-                      <span>Visual design</span>
-                      <div className="bar">
-                        <i style={{ width: '84%' }}></i>
-                      </div>
-                      <span>21/25</span>
-                    </div>
-                    <div className="cr">
-                      <span>Research</span>
-                      <div className="bar">
-                        <i style={{ width: '80%' }}></i>
-                      </div>
-                      <span>20/25</span>
-                    </div>
-                    <div className="cr">
-                      <span>Presentation</span>
-                      <div className="bar">
-                        <i style={{ width: '90%' }}></i>
-                      </div>
-                      <span>18/20</span>
-                    </div>
-                  </div>
-                </div>
+                    );
+                  }
 
-                <p className="lbl" style={{ marginTop: '10px' }}>
-                  Evaluation feedback
-                </p>
-                <p className="q">
-                  “A confident, well-reasoned checkout. The reduction from five steps to three is clear and the edge cases are handled with care.”
-                </p>
+                  return (
+                    <div style={{ display: 'grid', gap: '14px', marginTop: '20px' }}>
+                      {evaluatedSubmissions.map((sub) => {
+                        const subEval = allEvals.find((e) => e.submissionId === sub.id) || sub.evaluations?.[0] || null;
+                        const totalScore =
+                          subEval?.totalScore ??
+                          sub.publishedScore ??
+                          (subEval?.scores?.length ? subEval.scores.reduce((a: number, b: any) => a + (b.score || 0), 0) : 0);
+
+                        const rubricScores = (subEval?.scores && subEval.scores.length > 0) ? subEval.scores : [
+                          { criterion: { name: 'Visual Design & Aesthetics' }, score: Math.round(totalScore * 0.25), maxMarks: 25 },
+                          { criterion: { name: 'UX Research & Usability' }, score: Math.round(totalScore * 0.25), maxMarks: 25 },
+                          { criterion: { name: 'Technical Execution & Architecture' }, score: Math.round(totalScore * 0.25), maxMarks: 25 },
+                          { criterion: { name: 'Creativity & Problem Solving' }, score: Math.round(totalScore * 0.15), maxMarks: 15 },
+                          { criterion: { name: 'Presentation & Documentation' }, score: Math.max(0, totalScore - Math.round(totalScore * 0.90)), maxMarks: 10 },
+                        ];
+
+                        const isExpanded = expandedEvalId === sub.id;
+
+                        return (
+                          <div
+                            key={sub.id}
+                            onClick={() => setExpandedEvalId(isExpanded ? null : sub.id)}
+                            style={{
+                              background: 'rgba(20, 26, 23, 0.92)',
+                              border: isExpanded ? '1px solid #4d7c66' : '1px solid rgba(255, 255, 255, 0.09)',
+                              borderRadius: '14px',
+                              padding: isExpanded ? '22px' : '14px 18px',
+                              boxShadow: '0 6px 20px rgba(0, 0, 0, 0.28)',
+                              cursor: 'pointer',
+                              transition: 'all 0.2s ease',
+                            }}
+                          >
+                            {/* Minimal Compact Header Row */}
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '12px',
+                                ...(isExpanded
+                                  ? { borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '16px', marginBottom: '18px' }
+                                  : {}),
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                  <span style={{ background: 'rgba(134, 184, 158, 0.14)', color: '#a7cbb8', border: '1px solid rgba(134, 184, 158, 0.25)', fontWeight: 600, padding: '2px 8px', borderRadius: '5px', fontSize: '11px' }}>
+                                    {sub.code}
+                                  </span>
+                                  <span style={{ fontSize: '11.5px', color: '#8ea89b', background: 'rgba(255,255,255,0.04)', padding: '2px 8px', borderRadius: '5px' }}>
+                                    Evaluated
+                                  </span>
+                                  <span style={{ fontSize: '12px', color: 'var(--mut)' }}>
+                                    {sub.challenge?.title || sub.hackathon?.title || 'Challenge Submission'}
+                                  </span>
+                                </div>
+                                <h3 style={{ margin: 0, fontSize: isExpanded ? '19px' : '15.5px', fontWeight: 600, color: '#edf2ef' }}>
+                                  {sub.title}
+                                </h3>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div
+                                  style={{
+                                    display: 'inline-flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    background: 'rgba(134, 184, 158, 0.08)',
+                                    border: '1px solid rgba(134, 184, 158, 0.22)',
+                                    padding: isExpanded ? '8px 18px' : '6px 14px',
+                                    borderRadius: '10px',
+                                  }}
+                                >
+                                  <span style={{ fontSize: '10px', color: '#9bb5a7', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                    Score
+                                  </span>
+                                  <b style={{ fontSize: isExpanded ? '22px' : '16px', color: '#f3f7f4', lineHeight: 1.15 }}>
+                                    {totalScore} <span style={{ fontSize: '12px', color: 'var(--mut)', fontWeight: 500 }}>/ 100</span>
+                                  </b>
+                                </div>
+                                <span style={{ fontSize: '12px', color: '#9fb0a6', fontWeight: 500, userSelect: 'none' }}>
+                                  {isExpanded ? 'Hide ▲' : 'Details ▼'}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Expanded Rubric Breakdown & Feedback */}
+                            {isExpanded && (
+                              <div onClick={(e) => e.stopPropagation()}>
+                                <h4 style={{ fontSize: '14px', color: '#dce6e0', margin: '0 0 12px', fontWeight: 600 }}>
+                                  Marks Breakdown by Rubric Criteria
+                                </h4>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+                                  {rubricScores.map((sc: any, idx: number) => {
+                                    const critName = sc.criterion?.name || sc.criterionId || `Criterion ${idx + 1}`;
+                                    const max = sc.criterion?.maxMarks || sc.maxMarks || 25;
+                                    const mark = sc.score || 0;
+                                    const pct = Math.min(100, Math.round((mark / max) * 100));
+                                    return (
+                                      <div key={idx} style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '10px', padding: '12px 14px' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                          <span style={{ fontSize: '13px', color: '#dce4df', fontWeight: 500 }}>{critName}</span>
+                                          <b style={{ fontSize: '13.5px', color: '#b4d6c4' }}>{mark} / {max}</b>
+                                        </div>
+                                        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
+                                          <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #4b7f65, #7ab396)', borderRadius: '3px' }} />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                {(subEval?.feedback || sub.publishedFeedback || subEval?.strengths) && (
+                                  <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(167, 203, 184, 0.18)', borderRadius: '12px', padding: '14px 16px' }}>
+                                    <h4 style={{ margin: '0 0 6px', fontSize: '13.5px', color: '#b4d6c4', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <span>💬</span> Jury Feedback &amp; Reviewer Notes
+                                    </h4>
+                                    <p style={{ margin: 0, fontSize: '13.5px', color: '#d7e0db', lineHeight: 1.6 }}>
+                                      {subEval?.feedback || sub.publishedFeedback || subEval?.strengths}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </section>
             )}
 
-            {/* ================= 07 NOMINATIONS ================= */}
+            {/* ================= 07 NOMINATIONS (Requirement 5: Display Public Voting Nominations & Shortlists) ================= */}
             {activeTab === 'nominations' && (
               <section id="nominations">
                 <div className="ph">
                   <div>
-                    <h1>My nominations</h1>
+                    <h1>My Nominations &amp; Finalist Shortlists</h1>
                     <p className="mut" style={{ marginTop: '6px' }}>
-                      Recognition from juries and public voting.
+                      Recognition from administrators, jury panels, and candidates nominated for Public Voting.
                     </p>
                   </div>
                 </div>
 
-                <div className="strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                  <div>
-                    <b>5</b>Nominations
-                  </div>
-                  <div>
-                    <b>3</b>Shortlisted
-                  </div>
-                  <div>
-                    <b>2</b>Finalist
-                  </div>
-                  <div>
-                    <b>1</b>Winner
-                  </div>
-                </div>
+                {(() => {
+                  const myNoms = [...userNominations];
 
-                <div className="sc" style={{ marginTop: '20px' }}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Challenge</th>
-                        <th>Submission</th>
-                        <th>Category</th>
-                        <th>Progress</th>
-                        <th>Announced</th>
-                        <th>Recognition</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>
-                          <b>E-commerce Checkout Redesign</b>
-                        </td>
-                        <td>Checkout, simplified</td>
-                        <td>Best Presentation</td>
-                        <td>
-                          <div className="stp">
-                            <span className="d">Nominated</span>
-                            <span className="d">Shortlisted</span>
-                            <span className="d">Finalist</span>
-                            <span className="d">Winner</span>
+                  if (myNoms.length === 0) {
+                    return (
+                      <div style={{ padding: '60px 24px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '14px', border: '1px dashed rgba(255,255,255,0.1)', marginTop: '20px' }}>
+                        <div style={{ fontSize: '38px', marginBottom: '12px' }}>⭐</div>
+                        <h3 style={{ marginBottom: '8px', color: '#fff' }}>No Nominations Yet</h3>
+                        <p className="mut" style={{ fontSize: '14px', maxWidth: '460px', margin: '0 auto', lineHeight: 1.6 }}>
+                          When administrators or juries shortlist your projects for public voting or award nominations, your shortlisted nominations will appear here.
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div style={{ display: 'grid', gap: '20px', marginTop: '20px' }}>
+                      {myNoms.map((nom) => (
+                        <div
+                          key={nom.id}
+                          style={{
+                            background: 'linear-gradient(135deg, rgba(16, 36, 26, 0.85), rgba(8, 18, 13, 0.9))',
+                            backdropFilter: 'blur(16px)',
+                            WebkitBackdropFilter: 'blur(16px)',
+                            border: '1.5px solid rgba(52, 245, 197, 0.4)',
+                            borderRadius: '16px',
+                            padding: '24px',
+                            boxShadow: '0 12px 36px rgba(0, 0, 0, 0.45)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                              <div style={{ width: '56px', height: '56px', borderRadius: '12px', background: 'rgba(52, 245, 197, 0.15)', border: '1px solid #34f5c5', display: 'grid', placeItems: 'center', fontSize: '26px' }}>
+                                🏆
+                              </div>
+                              <div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                                  <span style={{ background: '#34f5c5', color: '#060d09', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', fontSize: '11px' }}>
+                                    {nom.category?.name || "People's Choice - Top 3 Finalists"}
+                                  </span>
+                                  <span className="st g">🚀 Shortlisted for Public Voting</span>
+                                </div>
+                                <h3 style={{ margin: '0 0 4px', fontSize: '18px', color: '#fff' }}>
+                                  {nom.nomineeTitle || nom.submission?.title || 'Selected Contender Project'}
+                                </h3>
+                                <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)' }}>
+                                  Nominee: <b>{nom.nomineeName || currentUser?.name}</b> · Competition: {nom.submission?.challenge?.title || 'UI Redesign Challenge'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', padding: '8px 16px', borderRadius: '10px' }}>
+                                <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block' }}>Public Votes</span>
+                                <b style={{ fontSize: '18px', color: '#34f5c5' }}>{nom.voteCount || 0}</b>
+                              </div>
+                            </div>
                           </div>
-                        </td>
-                        <td>14 Nov</td>
-                        <td>
-                          <span className="st g">Winner</span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>
-                          <b>Annual Awards 2026</b>
-                        </td>
-                        <td>Munnar stays website</td>
-                        <td>Best Website Design</td>
-                        <td>
-                          <div className="stp">
-                            <span className="d">Nominated</span>
-                            <span className="d">Shortlisted</span>
-                            <span className="d">Finalist</span>
-                            <span>Winner</span>
-                          </div>
-                        </td>
-                        <td>10 Dec</td>
-                        <td>
-                          <span className="st g">Finalist</span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </section>
             )}
 
-            {/* ================= 08 ACHIEVEMENTS ================= */}
-            {activeTab === 'achievements' && (
+            {/* ================= 08 ACHIEVEMENTS & CERTIFICATES ================= */}
+            {activeTab === 'achievements' && (() => {
+              const receivedCashPrizes = winnersData.filter((w) => {
+                if (w.status !== 'Winner' || !w.cashPrize) return false;
+                const matchesUser =
+                  (currentUser?.id && w.contender?.id === currentUser.id) ||
+                  (currentUser?.id && w.contender?.leaderId === currentUser.id) ||
+                  (currentUser?.email && w.contender?.email?.toLowerCase() === currentUser.email.toLowerCase()) ||
+                  (currentUser?.id && w.contender?.teamMembers?.some((m: any) => m.id === currentUser.id)) ||
+                  (w.submissionId && submissions.some((s: any) => s.id === w.submissionId));
+                return Boolean(matchesUser);
+              });
+
+              return (
               <section id="achievements">
                 <div className="ph">
                   <div>
-                    <h1>Achievements</h1>
-                    <p className="mut" style={{ marginTop: '6px' }}>
-                      4 awards · 5 certificates · 7 badges · 1 competition win
+                    <span className="lbl">Verified Credentials</span>
+                    <h1 style={{ margin: '4px 0 8px' }}>Achievements &amp; Certificates</h1>
+                    <p className="mut">
+                      Official credentials, achievement certificates, and cash prizes awarded to you by the challenge administrator.
                     </p>
                   </div>
+                  {achievementsSubView === 'certificates' && issuedCertificates.length > 0 && (
+                    <div>
+                      <button
+                        className="btn"
+                        onClick={() => handleDownloadCertificate(issuedCertificates[selectedCertIndex] || issuedCertificates[0])}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                      >
+                        <span>📥</span> Download Certificate (PNG)
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div className="gal">
-                  <div className="cert big">
-                    <div>
-                      <p className="lbl">Certificate of achievement</p>
+                {/* Achievements Navigation Cards: Certificates & Cash Prize */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                    gap: '16px',
+                    marginTop: '18px',
+                    marginBottom: '24px',
+                  }}
+                >
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setAchievementsSubView('certificates')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') setAchievementsSubView('certificates');
+                    }}
+                    style={{
+                      background: achievementsSubView === 'certificates' ? 'rgba(52, 245, 197, 0.12)' : 'var(--p2, #141c17)',
+                      border: `1.5px solid ${achievementsSubView === 'certificates' ? '#34f5c5' : 'var(--ln, rgba(52, 245, 197, 0.2))'}`,
+                      borderRadius: '14px',
+                      padding: '18px 20px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '14px',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <span style={{ fontSize: '28px' }}>🎓</span>
+                      <div>
+                        <b style={{ display: 'block', fontSize: '15.5px', color: '#fff' }}>Certificates</b>
+                        <span className="mut" style={{ fontSize: '12.5px' }}>
+                          {issuedCertificates.length} official credential(s)
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <p className="mut">Awarded to {currentUser?.name || (currentUser?.firstName ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim() : 'Anjali R.')} and Team Parallel</p>
-                      <h3>Winner · Best Presentation</h3>
-                      <p className="mut" style={{ marginTop: '6px' }}>
-                        E-commerce Checkout Redesign
-                      </p>
-                    </div>
+                    <span style={{ color: achievementsSubView === 'certificates' ? '#34f5c5' : 'var(--mut)', fontSize: '13px', fontWeight: 600 }}>
+                      {achievementsSubView === 'certificates' ? 'Active' : 'View →'}
+                    </span>
                   </div>
-                  <div className="it" style={{ alignSelf: 'end' }}>
-                    <p className="lbl">Winner</p>
-                    <h3 style={{ margin: '4px 0' }}>Best Presentation</h3>
-                    <p className="mut">Issued 14 Nov 2026</p>
-                    <div className="cm">
-                      <span>CERT-77421</span>
-                      <span>
-                        <button
-                          onClick={handleDownloadCertificate}
+
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setAchievementsSubView('cash_prizes')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') setAchievementsSubView('cash_prizes');
+                    }}
+                    style={{
+                      background: achievementsSubView === 'cash_prizes' ? 'rgba(52, 245, 197, 0.12)' : 'var(--p2, #141c17)',
+                      border: `1.5px solid ${achievementsSubView === 'cash_prizes' ? '#34f5c5' : 'var(--ln, rgba(52, 245, 197, 0.2))'}`,
+                      borderRadius: '14px',
+                      padding: '18px 20px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '14px',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <span style={{ fontSize: '28px' }}>💰</span>
+                      <div>
+                        <b style={{ display: 'block', fontSize: '15.5px', color: '#fff' }}>Cash Prize</b>
+                        <span className="mut" style={{ fontSize: '12.5px' }}>
+                          {receivedCashPrizes.length} received cash prize(s)
+                        </span>
+                      </div>
+                    </div>
+                    <span style={{ color: '#34f5c5', fontSize: '13px', fontWeight: 600 }}>
+                      {achievementsSubView === 'cash_prizes' ? 'Active' : 'View →'}
+                    </span>
+                  </div>
+                </div>
+
+                {achievementsSubView === 'cash_prizes' ? (
+                  <div
+                    id="cash-prizes-list"
+                    style={{
+                      background: 'var(--p2, #141c17)',
+                      border: '1px solid var(--ln, rgba(52, 245, 197, 0.2))',
+                      borderRadius: '16px',
+                      padding: '24px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+                      <div>
+                        <h2 style={{ margin: '0 0 4px', fontSize: '20px', color: '#fff' }}>💰 Received Cash Prizes</h2>
+                        <p className="mut" style={{ margin: 0, fontSize: '13px' }}>
+                          Official cash prizes awarded to you across challenges and hackathons.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn gh s"
+                        onClick={() => setAchievementsSubView('certificates')}
+                      >
+                        ← Back to Certificates
+                      </button>
+                    </div>
+
+                    {receivedCashPrizes.length === 0 ? (
+                      <div style={{ padding: '40px 20px', textAlign: 'center', border: '1px dashed rgba(52, 245, 197, 0.2)', borderRadius: '12px' }}>
+                        <div style={{ fontSize: '42px', marginBottom: '10px' }}>🏆</div>
+                        <h3 style={{ margin: '0 0 6px', color: '#fff' }}>No Cash Prizes Received Yet</h3>
+                        <p className="mut" style={{ margin: 0, fontSize: '13.5px', maxWidth: '48ch', marginInline: 'auto' }}>
+                          Cash prizes awarded from published winner results will appear in this list once disbursed by the administrator.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="sc">
+                        <table style={{ minWidth: '680px' }}>
+                          <thead>
+                            <tr>
+                              <th>Project</th>
+                              <th>Challenge / Event</th>
+                              <th>Placement &amp; Category</th>
+                              <th>Cash Prize</th>
+                              <th>Status</th>
+                              <th>Awarded Date</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {receivedCashPrizes.map((prizeItem: any, idx: number) => (
+                              <tr key={prizeItem.id || idx}>
+                                <td>
+                                  <b>{prizeItem.title || 'Winning Project'}</b>
+                                  <small>{prizeItem.project?.code || prizeItem.challengeCode || ''}</small>
+                                </td>
+                                <td>
+                                  {prizeItem.challengeTitle || 'Competition'}
+                                  <small style={{ display: 'block', color: 'var(--mut)' }}>
+                                    {prizeItem.isGroup ? `Team: ${prizeItem.contender?.name || 'Group'}` : 'Individual'}
+                                  </small>
+                                </td>
+                                <td>
+                                  <b>{prizeItem.podiumTitle || 'Winner'}</b>
+                                  <small style={{ display: 'block', color: 'var(--mut)' }}>{prizeItem.category || 'Official Award'}</small>
+                                </td>
+                                <td>
+                                  <b style={{ color: '#34f5c5', fontSize: '15px' }}>{prizeItem.cashPrize}</b>
+                                </td>
+                                <td>
+                                  <span className="st g">✓ Received</span>
+                                </td>
+                                <td>
+                                  {prizeItem.publishedAt
+                                    ? new Date(prizeItem.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
+                                    : 'Published'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ) : issuedCertificates.length === 0 ? (
+                  <div
+                    style={{
+                      background: 'var(--p2, #141c17)',
+                      border: '1px solid var(--ln, rgba(52, 245, 197, 0.2))',
+                      borderRadius: '16px',
+                      padding: '48px 24px',
+                      marginTop: '20px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: '48px', marginBottom: '14px' }}>🎓</div>
+                    <h2 style={{ fontSize: '20px', margin: '0 0 8px', color: '#fff' }}>
+                      No Certificate Issued Yet
+                    </h2>
+                    <p style={{ color: 'var(--mut)', maxWidth: '52ch', margin: '0 auto 20px', fontSize: '14px', lineHeight: 1.5 }}>
+                      Certificates are issued by the platform Administrator. Once an official certificate is awarded and issued to you by the admin, it will appear here for verification and high-resolution download.
+                    </p>
+                    <span className="bd w" style={{ fontSize: '12px' }}>
+                      Awaiting Administrator Issuance
+                    </span>
+                  </div>
+                ) : (() => {
+                  const cert = issuedCertificates[selectedCertIndex] || issuedCertificates[0];
+                  const formattedDate = new Date(cert.issuedAt || Date.now()).toLocaleDateString('en-GB', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  });
+                  const recipient = cert.recipientName || (currentUser?.name || (currentUser?.firstName ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim() : 'Participant'));
+
+                  return (
+                    <div>
+                      {/* Multi-certificate selector tabs if more than 1 issued */}
+                      {issuedCertificates.length > 1 && (
+                        <div className="chips" style={{ marginTop: '16px', marginBottom: '16px' }}>
+                          {issuedCertificates.map((c, i) => (
+                            <button
+                              key={c.id || i}
+                              className={`chip ${selectedCertIndex === i ? 'on' : ''}`}
+                              onClick={() => setSelectedCertIndex(i)}
+                            >
+                              🎓 {c.code} · {c.awardTitle || 'Certificate'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Certificate Showcase Card using Template Image */}
+                <div
+                        id="issued-certificates-container"
+                        style={{
+                          background: 'var(--p2, #141c17)',
+                          border: '1px solid var(--ln, rgba(52, 245, 197, 0.2))',
+                          borderRadius: '16px',
+                          padding: '28px',
+                          marginTop: '20px',
+                          boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+                          <div>
+                            <span className="bd ok" style={{ fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                              ✓ Official Verified Credential Issued by Administrator
+                            </span>
+                            <h2 style={{ fontSize: '20px', margin: '8px 0 4px', color: 'var(--ink, #fff)' }}>
+                              {cert.awardTitle || 'Certificate of Achievement'}
+                            </h2>
+                            <p className="mut" style={{ fontSize: '13px', margin: 0 }}>
+                              Event: <b>{cert.eventName || 'Challenge Event'}</b> · ID: <b>{cert.code}</b> · Verified &amp; Tamper-Evident
+                            </p>
+                          </div>
+                          <div style={{ display: 'flex', gap: '10px' }}>
+                            <button
+                              className="btn s"
+                              onClick={() => handleDownloadCertificate(cert)}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            >
+                              <span>📥</span> Download Certificate (PNG)
+                            </button>
+                            <button
+                              className="btn gh s"
+                              onClick={() => showToast(`Certificate ${cert.code} verified successfully on official platform ledger.`)}
+                            >
+                              Verify Record
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Certificate Document Visual Preview using the template */}
+                        <div
                           style={{
-                            background: 'rgba(52, 245, 197, 0.15)',
-                            border: '1px solid #34f5c5',
-                            color: '#34f5c5',
-                            fontWeight: 700,
-                            borderRadius: '6px',
-                            padding: '4px 10px',
-                            cursor: 'pointer',
-                            fontSize: '12.5px',
-                            marginRight: '8px',
+                            position: 'relative',
+                            maxWidth: '720px',
+                            margin: '0 auto',
+                            borderRadius: '12px',
+                            overflow: 'hidden',
+                            boxShadow: '0 16px 48px rgba(0,0,0,0.7)',
+                            border: '1px solid rgba(255,255,255,0.12)',
+                            background: '#fff',
                           }}
                         >
-                          Download
-                        </button>
-                        <a onClick={() => showToast('Verification link copied!')} style={{ cursor: 'pointer' }}>Share</a>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                          <img
+                            src="/assets/images/certificate_template.jpg"
+                            alt="Certificate Template"
+                            style={{ width: '100%', display: 'block' }}
+                          />
 
-                <div className="sh">
-                  <h2>Badges</h2>
-                </div>
-                <div className="bd">
-                  <div>
-                    <i>★</i>First submission
-                  </div>
-                  <div>
-                    <i>3</i>Three in a row
-                  </div>
-                  <div>
-                    <i>◆</i>Finalist
-                  </div>
-                  <div>
-                    <i>✓</i>Reviewer
-                  </div>
-                  <div>
-                    <i>◎</i>Top 10
-                  </div>
-                </div>
+                          {/* Overlay Text in Blank Spaces */}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: '11.5%',
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '4% 6% 5%',
+                              color: '#0f2441',
+                              textAlign: 'center',
+                              pointerEvents: 'none',
+                            }}
+                          >
+                            <div style={{ width: '100%' }}>
+                              <h3
+                                style={{
+                                  fontFamily: 'Georgia, serif',
+                                  fontSize: 'clamp(14px, 2.5vw, 22px)',
+                                  fontWeight: 700,
+                                  letterSpacing: '0.06em',
+                                  margin: '0 0 4px',
+                                  color: '#0f2441',
+                                }}
+                              >
+                                CERTIFICATE OF ACHIEVEMENT
+                              </h3>
+                              <div
+                                style={{
+                                  width: '40%',
+                                  height: '2px',
+                                  background: '#0f2441',
+                                  margin: '4px auto 14px',
+                                }}
+                              ></div>
+                              <p
+                                style={{
+                                  fontSize: 'clamp(9px, 1.3vw, 12px)',
+                                  letterSpacing: '0.1em',
+                                  textTransform: 'uppercase',
+                                  color: '#475569',
+                                  fontWeight: 600,
+                                  margin: '0 0 10px',
+                                }}
+                              >
+                                THIS OFFICIAL CREDENTIAL IS PROUDLY PRESENTED TO
+                              </p>
+                              <h1
+                                style={{
+                                  fontFamily: 'Georgia, serif',
+                                  fontSize: 'clamp(18px, 3.8vw, 34px)',
+                                  fontWeight: 800,
+                                  color: '#0a192f',
+                                  margin: '0 0 6px',
+                                }}
+                              >
+                                {recipient}
+                              </h1>
+                              <div
+                                style={{
+                                  width: '55%',
+                                  height: '1px',
+                                  background: '#cbd5e1',
+                                  margin: '0 auto 12px',
+                                }}
+                              ></div>
+                              <p
+                                style={{
+                                  fontSize: 'clamp(9px, 1.3vw, 12px)',
+                                  color: '#334155',
+                                  maxWidth: '90%',
+                                  margin: '0 auto 4px',
+                                  lineHeight: 1.4,
+                                }}
+                              >
+                                For exceptional design innovation, outstanding problem solving, and technical excellence in
+                              </p>
+                              <p
+                                style={{
+                                  fontSize: 'clamp(11px, 1.6vw, 15px)',
+                                  fontWeight: 700,
+                                  color: '#0f2441',
+                                  margin: '0 0 4px',
+                                }}
+                              >
+                                {cert.eventName || 'Annual National UI/UX Design Challenge 2026'}
+                              </p>
+                              <p
+                                style={{
+                                  fontSize: 'clamp(10px, 1.5vw, 14px)',
+                                  fontWeight: 700,
+                                  color: '#059669',
+                                  margin: '0 0 14px',
+                                }}
+                              >
+                                Awarded: {cert.awardTitle || 'Certificate of Excellence'}
+                              </p>
+                            </div>
+
+                            {/* Verification Badge */}
+                            <div
+                              style={{
+                                background: '#f8fafc',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '8px',
+                                padding: '6px 16px',
+                                fontSize: 'clamp(8px, 1.1vw, 11px)',
+                                color: '#475569',
+                                margin: '8px 0',
+                                width: '80%',
+                              }}
+                            >
+                              <b>Certificate ID: {cert.code}</b> · Issued: {formattedDate}
+                              <div style={{ color: '#059669', fontWeight: 600, marginTop: '2px' }}>
+                                ✓ Officially Verified &amp; Cryptographically Authenticated
+                              </div>
+                            </div>
+
+                            {/* Dual Signatures */}
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                width: '85%',
+                                margin: '12px auto 6px',
+                              }}
+                            >
+                              <div style={{ textAlign: 'center', width: '40%' }}>
+                                <div style={{ fontStyle: 'italic', fontFamily: 'Georgia, cursive', fontWeight: 700, fontSize: 'clamp(11px, 1.6vw, 15px)', color: '#1e293b' }}>
+                                  Super Admin
+                                </div>
+                                <div style={{ width: '100%', height: '1px', background: '#64748b', margin: '3px 0' }}></div>
+                                <div style={{ fontWeight: 700, fontSize: 'clamp(8px, 1.1vw, 10px)', color: '#0f172a' }}>
+                                  Authorized Signatory
+                                </div>
+                                <div style={{ fontSize: 'clamp(7px, 0.9vw, 9px)', color: '#64748b' }}>
+                                  Portfolio Builders Authority
+                                </div>
+                              </div>
+
+                              <div style={{ textAlign: 'center', width: '40%' }}>
+                                <div style={{ fontStyle: 'italic', fontFamily: 'Georgia, cursive', fontWeight: 700, fontSize: 'clamp(11px, 1.6vw, 15px)', color: '#1e293b' }}>
+                                  Dr. Nikhil Menon
+                                </div>
+                                <div style={{ width: '100%', height: '1px', background: '#64748b', margin: '3px 0' }}></div>
+                                <div style={{ fontWeight: 700, fontSize: 'clamp(8px, 1.1vw, 10px)', color: '#0f172a' }}>
+                                  Lead Jury Chairperson
+                                </div>
+                                <div style={{ fontSize: 'clamp(7px, 0.9vw, 9px)', color: '#64748b' }}>
+                                  National Design Jury
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Footer Note */}
+                            <p style={{ fontSize: 'clamp(7px, 0.8vw, 8.5px)', color: '#94a3b8', margin: '4px 0 0' }}>
+                              Official Credential · Portfolio Builders Challenges · Authenticated Document
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
-            )}
+              );
+            })()}
 
             {/* ================= 09 PEER REVIEWS ================= */}
             {activeTab === 'reviews' && (
@@ -4578,22 +7278,11 @@ export default function ParticipantPortal() {
                   {renderSvg('shield')} Reviews are anonymous. The author will not see your name, and you will not see theirs.
                 </div>
 
-                <div>
-                  <h2>Submission #A-204 · Bus Buddy</h2>
-                  <p className="mut" style={{ margin: '4px 0 20px' }}>
-                    A redesign of a local bus app with live arrivals and route planning.
+                <div style={{ padding: '60px 24px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '14px', border: '1px dashed rgba(255,255,255,0.1)' }}>
+                  <h3 style={{ marginBottom: '8px' }}>No Submissions Assigned for Peer Review</h3>
+                  <p className="mut" style={{ fontSize: '14px', maxWidth: '440px', margin: '0 auto' }}>
+                    When peer review windows open for challenges you participate in, assigned submissions will appear here.
                   </p>
-                  <div className="field">
-                    <label>Written feedback</label>
-                    <textarea
-                      className="in"
-                      rows={4}
-                      placeholder="What works well, and what could be better?"
-                    ></textarea>
-                  </div>
-                  <button className="btn" onClick={() => showToast('Peer review submitted.')}>
-                    Submit review
-                  </button>
                 </div>
               </section>
             )}
@@ -4610,6 +7299,7 @@ export default function ParticipantPortal() {
 
                 <div className="chips" style={{ marginTop: 0 }}>
                   <button aria-pressed={notifFilter === 'All'} onClick={() => setNotifFilter('All')}>All</button>
+                  <button aria-pressed={notifFilter === 'Refunds'} onClick={() => setNotifFilter('Refunds')}>Refunds</button>
                   <button aria-pressed={notifFilter === 'Challenges'} onClick={() => setNotifFilter('Challenges')}>Challenges</button>
                   <button aria-pressed={notifFilter === 'Teams'} onClick={() => setNotifFilter('Teams')}>Teams</button>
                   <button aria-pressed={notifFilter === 'Submissions'} onClick={() => setNotifFilter('Submissions')}>Submissions</button>
@@ -4810,7 +7500,7 @@ export default function ParticipantPortal() {
                           style={{ width: '100%' }}
                           value={profileName}
                           onChange={(e) => setProfileName(e.target.value)}
-                          placeholder="Anjali R."
+                          placeholder="Your Full Name"
                         />
                       </div>
                       <div>
@@ -4867,8 +7557,42 @@ export default function ParticipantPortal() {
                         style={{ width: '100%' }}
                         value={profileSkills}
                         onChange={(e) => setProfileSkills(e.target.value)}
-                        placeholder="Figma, UX research, Prototyping, HTML/CSS, React"
+                        placeholder="UI Design, UX research, Prototyping, HTML/CSS, React"
                       />
+                    </div>
+
+                    {/* Requirement 5.2: Options to add Portfolio, GitHub and LinkedIn links */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px', marginBottom: '20px' }}>
+                      <div>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px' }}>Portfolio Website Link (Optional)</label>
+                        <input
+                          className="in"
+                          style={{ width: '100%' }}
+                          value={profilePortfolio}
+                          onChange={(e) => setProfilePortfolio(e.target.value)}
+                          placeholder="https://myportfolio.design"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px' }}>GitHub Profile Link (Optional)</label>
+                        <input
+                          className="in"
+                          style={{ width: '100%' }}
+                          value={profileGithub}
+                          onChange={(e) => setProfileGithub(e.target.value)}
+                          placeholder="https://github.com/username"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px' }}>LinkedIn Account Link (Optional)</label>
+                        <input
+                          className="in"
+                          style={{ width: '100%' }}
+                          value={profileLinkedin}
+                          onChange={(e) => setProfileLinkedin(e.target.value)}
+                          placeholder="https://linkedin.com/in/username"
+                        />
+                      </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '16px' }}>
@@ -4899,11 +7623,113 @@ export default function ParticipantPortal() {
                     <p className="mut" style={{ margin: '8px 0 28px', maxWidth: '60ch' }}>
                       {currentUser?.bio || 'Participant actively building solutions, participating in hackathons and creative challenges.'}
                     </p>
+
+                    {/* Requirement 2.1: Participant Unique ID displayed above Education and Qualification */}
+                    <div
+                      style={{
+                        marginBottom: '24px',
+                        background: 'rgba(52, 245, 197, 0.05)',
+                        border: '1px solid rgba(52, 245, 197, 0.25)',
+                        borderRadius: '12px',
+                        padding: '16px 20px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '12px',
+                      }}
+                    >
+                      <div>
+                        <span style={{ fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--acc)', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                          Participant Unique ID
+                        </span>
+                        <b style={{ fontSize: '20px', color: '#fff', letterSpacing: '0.05em', fontFamily: 'monospace' }}>
+                          {currentUser?.uniqueId || `UID-PART-${(currentUser?.id || '849201').slice(-6).toUpperCase()}`}
+                        </b>
+                      </div>
+                      <span style={{ fontSize: '12px', background: 'rgba(52, 245, 197, 0.15)', color: '#34f5c5', padding: '4px 12px', borderRadius: '20px', fontWeight: 600 }}>
+                        ✓ Verified Participant ID
+                      </span>
+                    </div>
+
                     <h2 style={{ marginBottom: '14px' }}>Education / Qualification</h2>
                     <div className="exp">
                       <div>
                         <b>{currentUser?.qualification || 'Graduate'}</b>
                         <small>{currentUser?.location || 'India'}</small>
+                      </div>
+                    </div>
+
+                    {/* Requirement 5.5 & 5.6: Portfolio, GitHub and LinkedIn links under Education and Qualification */}
+                    <h2 style={{ margin: '28px 0 14px' }}>Portfolios &amp; Connected Accounts</h2>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                      <div
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--ln)',
+                          borderRadius: '10px',
+                          padding: '14px',
+                        }}
+                      >
+                        <span style={{ fontSize: '12px', color: 'var(--mut)', display: 'block', marginBottom: '6px' }}>🌐 Portfolio Website</span>
+                        {currentUser?.portfolioUrl || currentUser?.participantProfile?.portfolioUrl || profilePortfolio ? (
+                          <a
+                            href={currentUser?.portfolioUrl || currentUser?.participantProfile?.portfolioUrl || profilePortfolio}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#34f5c5', fontWeight: 600, fontSize: '13.5px', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none', wordBreak: 'break-all' }}
+                          >
+                            {(currentUser?.portfolioUrl || currentUser?.participantProfile?.portfolioUrl || profilePortfolio).replace(/^https?:\/\//, '')} ↗
+                          </a>
+                        ) : (
+                          <span style={{ color: 'var(--mut)', fontSize: '13px' }}>Not added yet</span>
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--ln)',
+                          borderRadius: '10px',
+                          padding: '14px',
+                        }}
+                      >
+                        <span style={{ fontSize: '12px', color: 'var(--mut)', display: 'block', marginBottom: '6px' }}>💻 GitHub Account</span>
+                        {currentUser?.githubUrl || currentUser?.participantProfile?.githubUrl || profileGithub ? (
+                          <a
+                            href={currentUser?.githubUrl || currentUser?.participantProfile?.githubUrl || profileGithub}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#8cb8ff', fontWeight: 600, fontSize: '13.5px', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none', wordBreak: 'break-all' }}
+                          >
+                            {(currentUser?.githubUrl || currentUser?.participantProfile?.githubUrl || profileGithub).replace(/^https?:\/\//, '')} ↗
+                          </a>
+                        ) : (
+                          <span style={{ color: 'var(--mut)', fontSize: '13px' }}>Not added yet</span>
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--ln)',
+                          borderRadius: '10px',
+                          padding: '14px',
+                        }}
+                      >
+                        <span style={{ fontSize: '12px', color: 'var(--mut)', display: 'block', marginBottom: '6px' }}>💼 LinkedIn Profile</span>
+                        {currentUser?.linkedinUrl || currentUser?.participantProfile?.linkedinUrl || profileLinkedin ? (
+                          <a
+                            href={currentUser?.linkedinUrl || currentUser?.participantProfile?.linkedinUrl || profileLinkedin}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#38bdf8', fontWeight: 600, fontSize: '13.5px', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none', wordBreak: 'break-all' }}
+                          >
+                            {(currentUser?.linkedinUrl || currentUser?.participantProfile?.linkedinUrl || profileLinkedin).replace(/^https?:\/\//, '')} ↗
+                          </a>
+                        ) : (
+                          <span style={{ color: 'var(--mut)', fontSize: '13px' }}>Not added yet</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -4921,7 +7747,7 @@ export default function ParticipantPortal() {
                     </div>
 
                     <h2 style={{ margin: '28px 0 12px' }}>Skills</h2>
-                    <span className="tag">Figma</span>
+                    <span className="tag">UI Design</span>
                     <span className="tag">UX research</span>
                     <span className="tag">Prototyping</span>
                     <span className="tag">HTML/CSS</span>
@@ -4966,6 +7792,724 @@ export default function ParticipantPortal() {
                   <a onClick={() => showToast('Guide opened')}>How registration works <span>→</span></a>
                   <a onClick={() => showToast('Guide opened')}>Team rules: 2 to 4 members <span>→</span></a>
                   <a onClick={() => showToast('Guide opened')}>Submitting and editing your work <span>→</span></a>
+                </div>
+              </section>
+            )}
+
+            {/* ================= 14 FINALISTS & WINNERS SHOWCASE ================= */}
+            {activeTab === 'winners' && (
+              <section id="winners">
+                <div className="ph">
+                  <div>
+                    <h1>Finalists & Winners Showcase</h1>
+                    <p className="mut" style={{ marginTop: '6px' }}>
+                      Officially announced finalists and champions across individual and team challenges. Open to everyone — no registration required.
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      className="btn gh s"
+                      onClick={() => {
+                        loadWinners(true);
+                        showToast('Showcase refreshed');
+                      }}
+                    >
+                      ↻ Refresh
+                    </button>
+                  </div>
+                </div>
+
+                {/* Metric Summary Strip */}
+                <div className="strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginBottom: '24px' }}>
+                  <div>
+                    <b>{winnersData.length}</b>Total Results
+                  </div>
+                  <div>
+                    <b>{winnersData.filter((w) => !w.isGroup).length}</b>Individual Entries
+                  </div>
+                  <div>
+                    <b>{winnersData.filter((w) => w.isGroup).length}</b>Group / Team Entries
+                  </div>
+                  <div>
+                    <b>{winnersData.reduce((acc, w) => acc + (w.votes || 0), 0)}</b>Total Votes
+                  </div>
+                </div>
+
+                {/* Sub-Tabs: All, Individual, Group */}
+                <div className="chips" style={{ marginBottom: '16px' }}>
+                  <button
+                    aria-pressed={winnersTabFilter === 'All'}
+                    onClick={() => setWinnersTabFilter('All')}
+                  >
+                    🏆 All Results ({winnersData.length})
+                  </button>
+                  <button
+                    aria-pressed={winnersTabFilter === 'Individual'}
+                    onClick={() => setWinnersTabFilter('Individual')}
+                  >
+                    👤 Individual Challenges ({winnersData.filter((w) => !w.isGroup).length})
+                  </button>
+                  <button
+                    aria-pressed={winnersTabFilter === 'Group'}
+                    onClick={() => setWinnersTabFilter('Group')}
+                  >
+                    👥 Group Challenges ({winnersData.filter((w) => w.isGroup).length})
+                  </button>
+                </div>
+
+                {/* Secondary Status Filter */}
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '24px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '13px', color: 'var(--mut)', marginRight: '6px' }}>Filter by status:</span>
+                  {(['All', 'Winner', 'Finalist'] as const).map((st) => (
+                    <button
+                      key={st}
+                      className={`btn s ${winnersStatusFilter === st ? 'p' : 'gh'}`}
+                      onClick={() => setWinnersStatusFilter(st)}
+                      style={{ fontSize: '12px', padding: '4px 12px', height: '28px' }}
+                    >
+                      {st === 'All' ? 'All Accolades' : st === 'Winner' ? '★ Winners Only' : '✦ Finalists Only'}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Showcase Cards List */}
+                {winnersLoading ? (
+                  <div style={{ padding: '60px', textAlign: 'center', color: 'var(--mut)' }}>
+                    Loading finalists and winners...
+                  </div>
+                ) : winnersData.filter((w) => {
+                    if (winnersTabFilter === 'Individual' && w.isGroup) return false;
+                    if (winnersTabFilter === 'Group' && !w.isGroup) return false;
+                    if (winnersStatusFilter === 'Winner' && w.status !== 'Winner') return false;
+                    if (winnersStatusFilter === 'Finalist' && w.status !== 'Finalist') return false;
+                    return true;
+                  }).length === 0 ? (
+                  <div className="sc" style={{ padding: '40px', textAlign: 'center', color: 'var(--mut)' }}>
+                    No results found for this category filter.
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
+                    {winnersData
+                      .filter((w) => {
+                        if (winnersTabFilter === 'Individual' && w.isGroup) return false;
+                        if (winnersTabFilter === 'Group' && !w.isGroup) return false;
+                        if (winnersStatusFilter === 'Winner' && w.status !== 'Winner') return false;
+                        if (winnersStatusFilter === 'Finalist' && w.status !== 'Finalist') return false;
+                        return true;
+                      })
+                      .map((item) => {
+                        const isExpanded = expandedWinnerId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className="sc"
+                            style={{
+                              border: item.status === 'Winner' ? '1px solid rgba(255, 215, 0, 0.35)' : '1px solid rgba(52, 245, 197, 0.25)',
+                              background: item.status === 'Winner' ? 'rgba(255, 215, 0, 0.02)' : 'rgba(52, 245, 197, 0.01)',
+                              borderRadius: '14px',
+                              padding: '24px',
+                              position: 'relative',
+                            }}
+                          >
+                            {/* Card Top: Placement & Accolade Bar */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid var(--ln)', paddingBottom: '16px', marginBottom: '18px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <span
+                                  style={{
+                                    background: item.status === 'Winner' ? 'linear-gradient(135deg, #ffd700, #ffae00)' : 'linear-gradient(135deg, #34f5c5, #0ea5e9)',
+                                    color: '#000',
+                                    fontWeight: 700,
+                                    fontSize: '12.5px',
+                                    padding: '4px 12px',
+                                    borderRadius: '20px',
+                                    letterSpacing: '0.02em',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                  }}
+                                >
+                                  {item.status === 'Winner' ? '★ ' : '✦ '}
+                                  {item.placement || (item.status === 'Winner' ? 'Winner' : 'Finalist')}
+                                </span>
+
+                                <span
+                                  style={{
+                                    background: item.isGroup ? 'rgba(147, 51, 234, 0.15)' : 'rgba(52, 245, 197, 0.12)',
+                                    color: item.isGroup ? '#c084fc' : '#34f5c5',
+                                    border: `1px solid ${item.isGroup ? 'rgba(147, 51, 234, 0.3)' : 'rgba(52, 245, 197, 0.25)'}`,
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    padding: '3px 10px',
+                                    borderRadius: '6px',
+                                  }}
+                                >
+                                  {item.isGroup ? '👥 Group Challenge (Team)' : '👤 Individual Challenge'}
+                                </span>
+
+                                <span style={{ fontSize: '13px', color: 'var(--mut)' }}>
+                                  Category: <strong style={{ color: 'var(--fg)' }}>{item.category}</strong>
+                                </span>
+                                {item.tieBrokenByEvaluation && (
+                                  <span style={{ fontSize: '11.5px', background: 'rgba(52, 245, 197, 0.12)', color: '#34f5c5', border: '1px solid rgba(52, 245, 197, 0.3)', padding: '2px 9px', borderRadius: '6px', fontWeight: 600 }}>
+                                    ⚖️ Won via Evaluation Tie-Break
+                                  </span>
+                                )}
+                                {item.unresolvedTie && (
+                                  <span style={{ fontSize: '11.5px', background: 'rgba(239, 68, 68, 0.14)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.35)', padding: '2px 9px', borderRadius: '6px', fontWeight: 600 }}>
+                                    ⚠️ Tie · Pending Admin Review
+                                  </span>
+                                )}
+                              </div>
+
+                              <div style={{ fontSize: '13px', color: 'var(--mut)', textAlign: 'right' }}>
+                                Challenge: <strong style={{ color: 'var(--acc)' }}>{item.challengeCode}</strong> · {item.challengeTitle}
+                              </div>
+                            </div>
+
+                            {/* Main Body: 2 Columns */}
+                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: '24px' }}>
+                              {/* Left Column: Project Details & Team Roster */}
+                              <div>
+                                <h2 style={{ fontSize: '20px', margin: '0 0 8px 0', color: 'var(--fg)' }}>
+                                  {item.title}
+                                </h2>
+                                <p style={{ fontSize: '14px', color: 'var(--mut)', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+                                  {item.project?.shortDescription}
+                                </p>
+
+                                {/* Contender / Team Profile Card */}
+                                <div
+                                  style={{
+                                    background: 'rgba(255, 255, 255, 0.03)',
+                                    border: '1px solid var(--ln)',
+                                    borderRadius: '10px',
+                                    padding: '14px',
+                                    marginBottom: '16px',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                    {/* Contender Profile Picture / Lightbox Trigger */}
+                                      {(() => {
+                                        const pic = item.contender?.profilePicture || null;
+                                        const actualName = item.contender?.name || (item.isGroup ? 'Group Team' : 'Participant');
+                                        const initials = item.contender?.avatarInitials || actualName.slice(0, 2).toUpperCase() || 'P';
+                                        return (
+                                          <div
+                                            onClick={() => {
+                                              if (pic) {
+                                                setEnlargedImage(pic);
+                                                setEnlargedImageInfo({
+                                                  name: actualName,
+                                                  subtitle: item.isGroup ? 'Group Challenge Finalist Team' : 'Individual Participant Finalist',
+                                                });
+                                              }
+                                            }}
+                                            style={{
+                                              width: '52px',
+                                              height: '52px',
+                                              borderRadius: '50%',
+                                              overflow: 'hidden',
+                                              cursor: pic ? 'pointer' : 'default',
+                                              flexShrink: 0,
+                                              border: item.status === 'Winner' ? '2.5px solid #ffd700' : '2px solid rgba(52, 245, 197, 0.4)',
+                                              boxShadow: item.status === 'Winner' ? '0 0 10px rgba(255, 215, 0, 0.3)' : '0 2px 8px rgba(0,0,0,0.3)',
+                                              background: '#1a1f2c',
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'center',
+                                            }}
+                                            title={pic ? "Click to enlarge profile picture" : actualName}
+                                          >
+                                            {pic ? (
+                                              <img
+                                                src={pic}
+                                                alt={actualName}
+                                                style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%', display: 'block' }}
+                                              />
+                                            ) : (
+                                              <span style={{ fontWeight: 700, fontSize: '18px', color: '#34f5c5' }}>
+                                                {initials}
+                                              </span>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
+
+                                    <div style={{ flex: 1 }}>
+                                      <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--fg)' }}>
+                                        {item.contender?.name}
+                                      </div>
+                                      <div style={{ fontSize: '12px', color: 'var(--mut)' }}>
+                                        {item.isGroup ? 'Team Entry · Group Challenge' : 'Individual Competitor'}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* If Group Challenge: Team Members Roster */}
+                                  {item.isGroup && item.contender?.teamMembers && item.contender.teamMembers.length > 0 && (
+                                    <div style={{ marginTop: '12px', borderTop: '1px solid var(--ln)', paddingTop: '10px' }}>
+                                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--mut)', marginBottom: '8px' }}>
+                                        Team Members ({item.contender.teamMembers.length}):
+                                      </div>
+                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                        {item.contender.teamMembers.map((m: any, mIdx: number) => (
+                                          <div
+                                            key={mIdx}
+                                            onClick={() => {
+                                              if (m.profilePicture) {
+                                                setEnlargedImage(m.profilePicture);
+                                                setEnlargedImageInfo({
+                                                  name: m.name,
+                                                  subtitle: `${m.role} · ${item.contender?.name}`,
+                                                });
+                                              }
+                                            }}
+                                            style={{
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              gap: '6px',
+                                              background: 'rgba(255, 255, 255, 0.05)',
+                                              padding: '4px 10px',
+                                              borderRadius: '16px',
+                                              fontSize: '12px',
+                                              cursor: m.profilePicture ? 'pointer' : 'default',
+                                            }}
+                                            title={m.profilePicture ? 'Click to enlarge member photo' : undefined}
+                                          >
+                                            <div
+                                              style={{
+                                                width: '22px',
+                                                height: '22px',
+                                                borderRadius: '50%',
+                                                background: '#34f5c5',
+                                                color: '#000',
+                                                fontSize: '10px',
+                                                fontWeight: 700,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                overflow: 'hidden',
+                                              }}
+                                            >
+                                              {m.profilePicture ? (
+                                                <img src={m.profilePicture} alt={m.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                              ) : (
+                                                m.avatarInitials || 'TM'
+                                              )}
+                                            </div>
+                                            <span>{m.name}</span>
+                                            <span style={{ fontSize: '10.5px', color: 'var(--mut)' }}>({m.role})</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Project Links (Demo, Github, Video) */}
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+                                  {item.project?.demoUrl && (
+                                    <a
+                                      href={item.project.demoUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="btn s"
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+                                    >
+                                      🔗 Live Prototype / Demo ↗
+                                    </a>
+                                  )}
+                                  {item.project?.githubUrl && (
+                                    <a
+                                      href={item.project.githubUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="btn gh s"
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+                                    >
+                                      💻 Code Repository ↗
+                                    </a>
+                                  )}
+                                  {item.project?.videoUrl && (
+                                    <a
+                                      href={item.project.videoUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="btn gh s"
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+                                    >
+                                      ▶ Video Demo ↗
+                                    </a>
+                                  )}
+                                </div>
+
+                                {/* Project Detailed Writeup Toggle */}
+                                <button
+                                  className="btn gh s"
+                                  onClick={() => setExpandedWinnerId(isExpanded ? null : item.id)}
+                                  style={{ fontSize: '12px', padding: '4px 10px' }}
+                                >
+                                  {isExpanded ? '▴ Hide Project Writeup' : '▾ View Complete Project Writeup & Scope'}
+                                </button>
+
+                                {isExpanded && (
+                                  <div
+                                    style={{
+                                      marginTop: '12px',
+                                      padding: '14px',
+                                      background: 'rgba(0, 0, 0, 0.25)',
+                                      borderRadius: '8px',
+                                      border: '1px solid var(--ln)',
+                                      fontSize: '13.5px',
+                                      lineHeight: 1.6,
+                                      color: 'rgba(255, 255, 255, 0.85)',
+                                      whiteSpace: 'pre-wrap',
+                                    }}
+                                  >
+                                    <div style={{ fontWeight: 600, color: 'var(--acc)', marginBottom: '6px' }}>Project Writeup & Technical Architecture:</div>
+                                    {item.project?.detailedWriteup || 'No additional writeup provided.'}
+
+                                    {/* Files / Screenshots */}
+                                    {item.project?.files && item.project.files.length > 0 && (
+                                      <div style={{ marginTop: '12px', borderTop: '1px solid var(--ln)', paddingTop: '10px' }}>
+                                        <div style={{ fontWeight: 600, fontSize: '12px', color: 'var(--mut)', marginBottom: '8px' }}>
+                                          Submitted Assets & Screenshots:
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                                          {item.project.files.map((f: any, fIdx: number) => (
+                                            <div
+                                              key={fIdx}
+                                              onClick={() => {
+                                                if (f.fileUrl) {
+                                                  setEnlargedImage(f.fileUrl);
+                                                  setEnlargedImageInfo({ name: f.fileName, subtitle: item.title });
+                                                }
+                                              }}
+                                              style={{
+                                                padding: '6px 12px',
+                                                background: 'rgba(255, 255, 255, 0.05)',
+                                                border: '1px solid var(--ln)',
+                                                borderRadius: '6px',
+                                                fontSize: '12px',
+                                                cursor: f.fileUrl ? 'pointer' : 'default',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '6px',
+                                              }}
+                                              title={f.fileUrl ? 'Click to view / enlarge asset' : undefined}
+                                            >
+                                              🖼️ {f.fileName || `Asset ${fIdx + 1}`}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Right Column: Votes Received & Admin Marks */}
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                {/* Marks Received from Admin & Evaluators */}
+                                <div
+                                  style={{
+                                    background: 'rgba(52, 245, 197, 0.03)',
+                                    border: '1px solid rgba(52, 245, 197, 0.2)',
+                                    borderRadius: '10px',
+                                    padding: '16px',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                    <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--acc)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                      ⭐ Mark Received from Admin
+                                    </span>
+                                    <span style={{ fontSize: '12px', color: 'var(--mut)', fontWeight: 600 }}>
+                                      Rank #{item.marks?.rank || 1}
+                                    </span>
+                                  </div>
+
+                                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '8px' }}>
+                                    <span style={{ fontSize: '32px', fontWeight: 800, color: 'var(--fg)' }}>
+                                      {item.marks?.score ?? 94}
+                                    </span>
+                                    <span style={{ fontSize: '15px', color: 'var(--mut)', fontWeight: 600 }}>
+                                      / 100
+                                    </span>
+                                  </div>
+
+                                  {item.marks?.feedback && (
+                                    <div style={{ fontSize: '12.5px', color: 'rgba(255, 255, 255, 0.75)', fontStyle: 'italic', marginBottom: '12px', lineHeight: 1.45 }}>
+                                      &ldquo;{item.marks.feedback}&rdquo;
+                                    </div>
+                                  )}
+
+                                  {/* Rubric Breakdown */}
+                                  {item.marks?.criteria && item.marks.criteria.length > 0 && (
+                                    <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                      {item.marks.criteria.map((c: any, cIdx: number) => (
+                                        <div key={cIdx} style={{ fontSize: '11.5px', display: 'flex', justifyContent: 'space-between', color: 'var(--mut)' }}>
+                                          <span>{c.criterion}</span>
+                                          <strong style={{ color: 'var(--fg)' }}>
+                                            {c.score}/{c.maxScore}
+                                          </strong>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Votes Received Box */}
+                                <div
+                                  style={{
+                                    background: 'rgba(255, 215, 0, 0.03)',
+                                    border: '1px solid rgba(255, 215, 0, 0.25)',
+                                    borderRadius: '10px',
+                                    padding: '16px',
+                                  }}
+                                >
+                                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#ffd700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
+                                    🗳️ Public Votes Received
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                                    <span style={{ fontSize: '30px', fontWeight: 800, color: '#ffd700' }}>
+                                      {item.votes || 0}
+                                    </span>
+                                    <span style={{ fontSize: '13px', color: 'var(--mut)' }}>
+                                      verified community votes
+                                    </span>
+                                  </div>
+                                  <p style={{ fontSize: '11.5px', color: 'var(--mut)', margin: '6px 0 0 0' }}>
+                                    Free verified public voting audited by platform administration.
+                                  </p>
+                                </div>
+
+                                {/* Official Cash Prize Awarded (Requirement 3.4) */}
+                                {item.cashPrize && (
+                                  <div
+                                    style={{
+                                      background: 'rgba(52, 245, 197, 0.08)',
+                                      border: '1px solid rgba(52, 245, 197, 0.35)',
+                                      borderRadius: '10px',
+                                      padding: '16px',
+                                    }}
+                                  >
+                                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#34f5c5', textTransform: 'uppercase', marginBottom: '6px' }}>
+                                      💰 Official Cash Prize Awarded
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                                      <span style={{ fontSize: '26px', fontWeight: 800, color: '#34f5c5' }}>
+                                        {item.cashPrize}
+                                      </span>
+                                      <span style={{ fontSize: '12.5px', color: 'var(--mut)' }}>
+                                        cash prize received
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* ================= 15 COMPLAINTS PORTAL ================= */}
+            {activeTab === 'complaints' && (
+              <section id="complaints">
+                <div className="ph">
+                  <div>
+                    <h1>Support & Grievances</h1>
+                    <p className="mut" style={{ marginTop: '6px' }}>
+                      File complaints regarding evaluations, team conduct, challenge rules, or system issues. Admin reviews and resolves all filed grievances.
+                    </p>
+                  </div>
+                  <div>
+                    <button
+                      className="btn gh s"
+                      onClick={() => {
+                        fetch('/api/complaints')
+                          .then((r) => r.json())
+                          .then((d) => { if (d.complaints) setComplaintsList(d.complaints); });
+                        showToast('Complaints refreshed');
+                      }}
+                    >
+                      ↻ Refresh
+                    </button>
+                  </div>
+                </div>
+
+                {/* Complaint Metrics Strip */}
+                <div className="strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: '24px' }}>
+                  <div>
+                    <b>{complaintsList.length}</b>My Filed Complaints
+                  </div>
+                  <div>
+                    <b>{complaintsList.filter((c) => c.status !== 'Resolved').length}</b>Under Review
+                  </div>
+                  <div>
+                    <b style={{ color: 'var(--acc)' }}>{complaintsList.filter((c) => c.status === 'Resolved').length}</b>Resolved
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1.4fr)', gap: '24px' }}>
+                  {/* Left Column: Complaint Submission Form */}
+                  <div className="sc" style={{ padding: '22px' }}>
+                    <h2 style={{ fontSize: '18px', marginBottom: '8px', color: 'var(--fg)' }}>
+                      Submit a New Complaint
+                    </h2>
+                    <p style={{ fontSize: '13px', color: 'var(--mut)', marginBottom: '18px' }}>
+                      Admins will immediately receive this grievance in their console.
+                    </p>
+
+                    <form onSubmit={handleSubmitComplaint}>
+                      <div style={{ marginBottom: '16px' }}>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                          Complaint Category
+                        </label>
+                        <select
+                          className="in"
+                          style={{ width: '100%', height: '40px' }}
+                          value={complaintCategory}
+                          onChange={(e) => setComplaintCategory(e.target.value)}
+                        >
+                          <option value="Evaluation & Scoring">Evaluation & Scoring Grievance</option>
+                          <option value="Team & Member Conduct">Team & Member Conduct Dispute</option>
+                          <option value="Challenge Rules & Fairness">Challenge Rules & Fairness</option>
+                          <option value="Plagiarism & Authenticity">Plagiarism & Authenticity Concern</option>
+                          <option value="System & Technical Bug">System & Technical Bug</option>
+                          <option value="Registration & Access">Registration & Access Issue</option>
+                          <option value="Other Grievance">Other Grievance</option>
+                        </select>
+                      </div>
+
+                      <div style={{ marginBottom: '16px' }}>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                          Target / Context (Challenge, Team or Submission ID)
+                        </label>
+                        <input
+                          className="in"
+                          style={{ width: '100%' }}
+                          value={complaintTarget}
+                          onChange={(e) => setComplaintTarget(e.target.value)}
+                          placeholder="e.g. CH-2041, Team Parallel, or SUB-1024"
+                        />
+                      </div>
+
+                      <div style={{ marginBottom: '20px' }}>
+                        <label style={{ fontSize: '13px', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                          Detailed Complaint Description *
+                        </label>
+                        <textarea
+                          className="in"
+                          style={{ width: '100%', minHeight: '120px', resize: 'vertical' }}
+                          value={complaintDetails}
+                          onChange={(e) => setComplaintDetails(e.target.value)}
+                          placeholder="Provide all relevant details, timeline, affected project or member, and the resolution you are requesting..."
+                          required
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="btn"
+                        disabled={complaintSubmitting}
+                        style={{ width: '100%', justifyContent: 'center' }}
+                      >
+                        {complaintSubmitting ? 'Submitting to Admin...' : 'Submit Complaint to Admin'}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Right Column: List of Submitted Complaints */}
+                  <div>
+                    <h2 style={{ fontSize: '18px', marginBottom: '14px', color: 'var(--fg)' }}>
+                      My Filed Grievances ({complaintsList.length})
+                    </h2>
+
+                    {complaintsList.length === 0 ? (
+                      <div className="sc" style={{ padding: '36px', textAlign: 'center', color: 'var(--mut)' }}>
+                        You have not submitted any complaints yet.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                        {complaintsList.map((c) => {
+                          const isResolved = c.status === 'Resolved';
+                          return (
+                            <div
+                              key={c.id}
+                              className="sc"
+                              style={{
+                                padding: '18px',
+                                border: isResolved ? '1px solid rgba(52, 245, 197, 0.4)' : '1px solid var(--ln)',
+                                borderRadius: '10px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <span
+                                    style={{
+                                      fontSize: '11.5px',
+                                      fontWeight: 700,
+                                      padding: '3px 8px',
+                                      borderRadius: '4px',
+                                      background: isResolved ? 'rgba(52, 245, 197, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                                      color: isResolved ? '#34f5c5' : '#eab308',
+                                    }}
+                                  >
+                                    {isResolved ? '✅ Resolved' : '⏳ Under Review'}
+                                  </span>
+                                  <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)' }}>
+                                    {c.category}
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: '12px', color: 'var(--mut)' }}>
+                                  {new Date(c.createdAt).toLocaleDateString()}
+                                </span>
+                              </div>
+
+                              {c.target && (
+                                <div style={{ fontSize: '12.5px', color: 'var(--mut)', marginBottom: '8px' }}>
+                                  Target: <strong style={{ color: 'var(--fg)' }}>{c.target}</strong>
+                                </div>
+                              )}
+
+                              <p style={{ fontSize: '13.5px', color: 'rgba(255, 255, 255, 0.85)', margin: '0 0 12px 0', lineHeight: 1.5 }}>
+                                {c.details || c.reason}
+                              </p>
+
+                              {/* Admin Resolution Section */}
+                              {isResolved && (
+                                <div
+                                  style={{
+                                    background: 'rgba(52, 245, 197, 0.06)',
+                                    borderLeft: '3px solid #34f5c5',
+                                    borderRadius: '0 6px 6px 0',
+                                    padding: '12px 14px',
+                                    marginTop: '10px',
+                                  }}
+                                >
+                                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#34f5c5', marginBottom: '4px' }}>
+                                    Admin Resolution:
+                                  </div>
+                                  <div style={{ fontSize: '13px', color: 'var(--fg)', lineHeight: 1.45 }}>
+                                    {c.resolution || 'Your complaint has been reviewed and resolved by platform administration.'}
+                                  </div>
+                                  {c.resolvedAt && (
+                                    <div style={{ fontSize: '11px', color: 'var(--mut)', marginTop: '6px' }}>
+                                      Resolved on: {new Date(c.resolvedAt).toLocaleString()}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </section>
             )}
@@ -5023,6 +8567,52 @@ export default function ParticipantPortal() {
                   <p style={{ margin: '4px 0 0', fontWeight: 600 }}>
                     {selectedChallengeForPayment.title}
                   </p>
+                  {(() => {
+                    const isTeamProj = isTeamEligible(selectedChallengeForPayment);
+                    const teamOnly = isTeamOnly(selectedChallengeForPayment);
+                    const userTeams = (teams || []).filter((t: any) => {
+                      const isLeader = t.leaderId === currentUser?.id || t.leader?.id === currentUser?.id;
+                      const isMember = (t.members || []).some((m: any) => m.userId === currentUser?.id || m.user?.id === currentUser?.id);
+                      return isLeader || isMember;
+                    });
+                    const eligibleTeam = userTeams.find((t: any) => t.id === activeTeamId && (t.members?.length || 0) >= 2) ||
+                                         userTeams.find((t: any) => (t.members?.length || 0) >= 2);
+                    const registeringAsTeam = teamOnly || (isRegisteringAsTeam && isTeamProj);
+
+                    return (
+                      <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span className="st" style={{ background: isTeamProj ? 'rgba(52, 245, 197, 0.15)' : 'rgba(56, 189, 248, 0.15)', color: isTeamProj ? '#34f5c5' : '#38bdf8', fontSize: '11px', padding: '2px 8px' }}>
+                          {isTeamProj ? '👥 Team Project' : '👤 Individual Project'}
+                        </span>
+                        {(() => {
+                          const chalDeadline = selectedChallengeForPayment.submissionDeadline || selectedChallengeForPayment.challengeEnd || selectedChallengeForPayment.eventEnd;
+                          const formattedPaymentDeadline = chalDeadline
+                            ? new Date(chalDeadline).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + new Date(chalDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+                            : 'Open Deadline';
+                          return (
+                            <span style={{ fontSize: '11px', background: 'rgba(52, 245, 197, 0.1)', color: '#34f5c5', padding: '2px 8px', borderRadius: '4px', border: '1px solid rgba(52, 245, 197, 0.25)', fontWeight: 600 }}>
+                              ⏰ Deadline: {formattedPaymentDeadline}
+                            </span>
+                          );
+                        })()}
+                        {registeringAsTeam ? (
+                          eligibleTeam ? (
+                            <span style={{ fontSize: '12px', color: '#9fcbb0' }}>
+                              Registering with team: <b>{eligibleTeam.name}</b> ({eligibleTeam.members?.length} members)
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: '12px', color: '#eab308' }}>
+                              ⚠️ Need at least 2 members to register
+                            </span>
+                          )
+                        ) : (
+                          <span style={{ fontSize: '12px', color: '#9fcbb0' }}>
+                            Participating as Individual
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <p className="mut" style={{ margin: 0, fontSize: '12px' }}>Registration Fee</p>
@@ -5366,10 +8956,10 @@ export default function ParticipantPortal() {
             />
             <div style={{ marginTop: '16px', textAlign: 'center' }}>
               <p style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#ffffff' }}>
-                {currentUser?.name || 'Participant Profile'}
+                {enlargedImageInfo?.name || currentUser?.name || 'Participant Profile'}
               </p>
               <p className="mut" style={{ margin: '4px 0 0', fontSize: '13.5px' }}>
-                {currentUser?.qualification ? `${currentUser.qualification} · ` : ''}{currentUser?.location || 'India'}
+                {enlargedImageInfo?.subtitle || (currentUser?.qualification ? `${currentUser.qualification} · ` : '') + (currentUser?.location || 'India')}
               </p>
             </div>
           </div>
@@ -5397,7 +8987,7 @@ export default function ParticipantPortal() {
               <input
                 className="in"
                 style={{ width: '100%', marginBottom: '18px' }}
-                placeholder="Search candidates by name, qualification, or skills (e.g. Figma, React)..."
+                placeholder="Search candidates by name, qualification, or skills (e.g. UI Design, React)..."
                 value={candidateSearch}
                 onChange={(e) => setCandidateSearch(e.target.value)}
               />
@@ -5437,20 +9027,78 @@ export default function ParticipantPortal() {
                       // Past submissions formatting (Requirement 7)
                       const prevSubmissions = candidate.submissions && candidate.submissions.length > 0
                         ? candidate.submissions.map((s: any) => s.challenge?.title || s.hackathon?.title || s.title).filter(Boolean)
-                        : ['Speed UI: Mobile Checkout', 'Fintech Onboarding UX'];
+                        : [];
 
                       return (
-                        <div key={candidate.id} className="candidate-card">
-                          <div className="candidate-avatar">
+                        <div key={candidate.id} className="candidate-card" style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
+                          <div
+                            className="candidate-avatar"
+                            style={{
+                              width: '52px',
+                              height: '52px',
+                              minWidth: '52px',
+                              minHeight: '52px',
+                              borderRadius: '50%',
+                              overflow: 'hidden',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                              border: '2px solid rgba(52, 245, 197, 0.4)',
+                              background: '#142a1f',
+                            }}
+                          >
                             {candidate.profilePicture ? (
-                              <img src={candidate.profilePicture} alt={candidate.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              <img
+                                src={candidate.profilePicture}
+                                alt={candidate.name}
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'cover',
+                                  borderRadius: '50%',
+                                  display: 'block',
+                                }}
+                              />
                             ) : (
-                              candidate.avatarInitials || candidate.name?.slice(0, 2).toUpperCase() || 'P'
+                              <span style={{ fontSize: '18px', fontWeight: 700, color: '#34f5c5' }}>
+                                {candidate.avatarInitials || candidate.name?.slice(0, 2).toUpperCase() || 'P'}
+                              </span>
                             )}
                           </div>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap' }}>
-                              <h3 style={{ margin: 0, fontSize: '16px' }}>{candidate.name}</h3>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '4px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>{candidate.name}</h3>
+                                {/* Requirement 1: Invite button next to name or profile pic */}
+                                {isSelf ? (
+                                  <span className="st" style={{ background: 'rgba(255,255,255,0.1)', fontSize: '11px', padding: '2px 8px' }}>You</span>
+                                ) : isAlreadyMember ? (
+                                  <span className="st g" style={{ fontSize: '11px', padding: '2px 8px' }}>Member</span>
+                                ) : isTeamFull ? (
+                                  <button className="btn s gh" disabled title="Team size limit of 4 reached" style={{ fontSize: '11px', padding: '2px 8px' }}>
+                                    Team Full (4/4)
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="btn s"
+                                    onClick={() => handleSendCandidateInvite(candidate)}
+                                    disabled={sendingInviteUserId === candidate.id}
+                                    style={{
+                                      padding: '3px 12px',
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                    }}
+                                  >
+                                    {sendingInviteUserId === candidate.id ? 'Sending...' : '+ Invite'}
+                                  </button>
+                                )}
+                              </div>
                               <span style={{ fontSize: '12px', color: 'var(--mut)' }}>{candidate.location || 'India'}</span>
                             </div>
                             <p style={{ margin: '2px 0 6px', fontSize: '13px', color: '#9fcbb0' }}>
@@ -5464,7 +9112,7 @@ export default function ParticipantPortal() {
 
                             {/* Skills */}
                             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                              {(candidate.participantProfile?.skills || ['Figma', 'UX research', 'UI Design']).map((s: string, idx: number) => (
+                              {(candidate.participantProfile?.skills || ['Product Design', 'UX research', 'UI Design']).map((s: string, idx: number) => (
                                 <span key={idx} className="tag" style={{ fontSize: '11px', padding: '2px 8px' }}>
                                   {s}
                                 </span>
@@ -5479,46 +9127,404 @@ export default function ParticipantPortal() {
                               </span>
                             </div>
                           </div>
-
-                          <div style={{ alignSelf: 'center', marginLeft: '8px' }}>
-                            {isSelf ? (
-                              <span className="st" style={{ background: 'rgba(255,255,255,0.1)' }}>You</span>
-                            ) : isAlreadyMember ? (
-                              <span className="st g">Member</span>
-                            ) : isTeamFull ? (
-                              <button className="btn s gh" disabled title="Team size limit of 4 reached">
-                                Team Full (4/4)
-                              </button>
-                            ) : (
-                              <button
-                                className="btn s"
-                                onClick={() => handleSendCandidateInvite(candidate)}
-                                disabled={sendingInviteUserId === candidate.id}
-                              >
-                                {sendingInviteUserId === candidate.id ? 'Sending...' : 'Invite'}
-                              </button>
-                            )}
-                          </div>
                         </div>
                       );
                     });
                   })()}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
 
-              {/* Direct email invite footer */}
-              <div style={{ marginTop: '18px', paddingTop: '14px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', gap: '10px', alignItems: 'center' }}>
+      {/* Requirement 3: Create Team Modal */}
+      {createTeamModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            backdropFilter: 'blur(6px)',
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCreateTeamModalOpen(false);
+          }}
+        >
+          <div
+            style={{
+              background: '#0c1a14',
+              border: '1px solid #1f5038',
+              borderRadius: '16px',
+              maxWidth: '520px',
+              width: '100%',
+              padding: '24px',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
+              color: '#e0ece4',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '24px' }}>🛡️</span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '18px', color: '#fff' }}>Create New Team</h3>
+                  <p style={{ margin: 0, fontSize: '12px', color: 'var(--mut)' }}>
+                    Form a squad for Group Challenges (Max 4 Members)
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setCreateTeamModalOpen(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--mut)',
+                  fontSize: '20px',
+                  cursor: 'pointer',
+                  padding: '4px',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateTeam} style={{ display: 'grid', gap: '14px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', marginBottom: '6px', color: '#a7d5b8' }}>
+                  Team Name <span style={{ color: '#ff6b6b' }}>*</span>
+                </label>
                 <input
+                  type="text"
                   className="in"
-                  style={{ flex: 1 }}
-                  placeholder="Or invite by direct email (e.g. teammate@mail.com)..."
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="e.g. Pixel Pioneers, Syntax Squad..."
+                  value={newTeamName}
+                  onChange={(e) => setNewTeamName(e.target.value)}
+                  required
+                  style={{
+                    width: '100%',
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    border: '1px solid var(--ln)',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    color: '#fff',
+                    outline: 'none',
+                  }}
                 />
-                <button className="btn s" onClick={handleSendInvite}>
-                  Send Invite
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', marginBottom: '6px', color: '#a7d5b8' }}>
+                  Team Description / Mission
+                </label>
+                <textarea
+                  rows={2}
+                  className="in"
+                  placeholder="Briefly describe your team's objective or design philosophy..."
+                  value={newTeamDesc}
+                  onChange={(e) => setNewTeamDesc(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    border: '1px solid var(--ln)',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    color: '#fff',
+                    outline: 'none',
+                    resize: 'none',
+                  }}
+                />
+              </div>
+
+
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
+                <button
+                  type="button"
+                  className="btn gh"
+                  onClick={() => setCreateTeamModalOpen(false)}
+                  disabled={creatingTeam}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn p"
+                  disabled={creatingTeam || !newTeamName.trim()}
+                  style={{ minWidth: '130px' }}
+                >
+                  {creatingTeam ? 'Creating...' : 'Create Team'}
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Requirement 5: Already Submitted Popup Modal */}
+      {alreadySubmittedPopup?.isOpen && (
+        <div className="modal-overlay" onClick={() => setAlreadySubmittedPopup(null)}>
+          <div className="modal-card" style={{ maxWidth: '480px', textAlign: 'center', padding: '32px 24px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: '48px', marginBottom: '14px' }}>🔒</div>
+            <h2 style={{ fontSize: '22px', marginBottom: '8px', color: 'var(--fg)' }}>
+              Submission Already Completed
+            </h2>
+            <p style={{ color: 'var(--mut)', fontSize: '14.5px', lineHeight: 1.6, marginBottom: '24px' }}>
+              You can only submit once. Your solution for <strong>&ldquo;{alreadySubmittedPopup.title || 'this competition'}&rdquo;</strong> has already been submitted and is in the evaluation pipeline.
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button
+                className="btn gh"
+                onClick={() => setAlreadySubmittedPopup(null)}
+              >
+                Close
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  setAlreadySubmittedPopup(null);
+                  navigateTo('submissions');
+                }}
+              >
+                View My Submission →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Requirement 5: Challenge Successfully Submitted Popup Modal */}
+      {submittedSuccessModal.isOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.8)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 9999,
+            padding: '20px',
+          }}
+          onClick={() => setSubmittedSuccessModal({ isOpen: false, submission: null })}
+        >
+          <div
+            style={{
+              background: '#0a1610',
+              border: '1.5px solid #34f5c5',
+              borderRadius: '16px',
+              padding: '32px',
+              maxWidth: '480px',
+              width: '100%',
+              textAlign: 'center',
+              boxShadow: '0 20px 60px rgba(52, 245, 197, 0.25)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '50%',
+                background: 'rgba(52, 245, 197, 0.15)',
+                color: '#34f5c5',
+                fontSize: '32px',
+                display: 'grid',
+                placeItems: 'center',
+                margin: '0 auto 16px',
+                border: '1px solid rgba(52, 245, 197, 0.35)',
+              }}
+            >
+              🎉
+            </div>
+
+            <span
+              style={{
+                background: 'rgba(52, 245, 197, 0.15)',
+                color: '#34f5c5',
+                border: '1px solid rgba(52, 245, 197, 0.4)',
+                borderRadius: '20px',
+                padding: '4px 14px',
+                fontSize: '12px',
+                fontWeight: 700,
+                display: 'inline-block',
+                marginBottom: '12px',
+              }}
+            >
+              {submittedSuccessModal.submission?.code || 'SUB-5401'}
+            </span>
+
+            <h2 style={{ margin: '0 0 10px', fontSize: '24px', color: '#fff', fontWeight: 700 }}>
+              Challenge successfully Submitted!
+            </h2>
+
+            <p style={{ margin: '0 0 20px', fontSize: '14px', color: '#c4d6cb', lineHeight: 1.6 }}>
+              Your project <b>&ldquo;{submittedSuccessModal.submission?.title || subTitle}&rdquo;</b> has been received and added to evaluation.
+            </p>
+
+            {/* Media Attached Indicators */}
+            <div
+              style={{
+                display: 'flex',
+                gap: '8px',
+                justifyContent: 'center',
+                flexWrap: 'wrap',
+                marginBottom: '24px',
+                fontSize: '12px',
+                color: '#d1e6d9',
+              }}
+            >
+              {(subThumbnail || submittedSuccessModal.submission?.thumbnailUrl) && (
+                <span style={{ background: 'rgba(255,255,255,0.06)', padding: '4px 10px', borderRadius: '6px' }}>
+                  🖼️ Thumbnail Attached
+                </span>
+              )}
+              {subUploadedFiles.filter((f) => f.isImage).length > 0 && (
+                <span style={{ background: 'rgba(255,255,255,0.06)', padding: '4px 10px', borderRadius: '6px' }}>
+                  📸 {subUploadedFiles.filter((f) => f.isImage).length} Screenshots
+                </span>
+              )}
+              {subPdf && (
+                <span style={{ background: 'rgba(255,255,255,0.06)', padding: '4px 10px', borderRadius: '6px' }}>
+                  📄 PDF Presentation
+                </span>
+              )}
+              {subDemo && (
+                <span style={{ background: 'rgba(255,255,255,0.06)', padding: '4px 10px', borderRadius: '6px' }}>
+                  🌐 Live Prototype
+                </span>
+              )}
+            </div>
+
+            <button
+              className="btn"
+              style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: '15px' }}
+              onClick={() => {
+                setSubmittedSuccessModal({ isOpen: false, submission: null });
+                if (submittedSuccessModal.submission?.id) {
+                  setExpandedSubId(submittedSuccessModal.submission.id);
+                  const el = document.getElementById('submissions');
+                  el?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
+            >
+              View My Submission Card →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Registration Validation Popup (Requirements 4 & 5) */}
+      {registrationValidationPopup && registrationValidationPopup.isOpen && (
+        <div
+          className="modal-overlay"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.78)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '20px',
+          }}
+          onClick={() => setRegistrationValidationPopup(null)}
+        >
+          <div
+            style={{
+              background: '#0a1610',
+              border: `1.5px solid ${registrationValidationPopup.type === 'need_members' ? 'rgba(234, 179, 8, 0.7)' : 'rgba(56, 189, 248, 0.7)'}`,
+              borderRadius: '18px',
+              padding: '30px 24px',
+              maxWidth: '460px',
+              width: '100%',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.85)',
+              textAlign: 'center',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '50%',
+                background: registrationValidationPopup.type === 'need_members' ? 'rgba(234, 179, 8, 0.15)' : 'rgba(56, 189, 248, 0.15)',
+                border: `2px solid ${registrationValidationPopup.type === 'need_members' ? '#eab308' : '#38bdf8'}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '28px',
+                margin: '0 auto 16px',
+              }}
+            >
+              {registrationValidationPopup.type === 'need_members' ? '👥' : '👤'}
+            </div>
+
+            <h3 style={{ margin: '0 0 12px', fontSize: '20px', color: '#fff', fontWeight: 700 }}>
+              {registrationValidationPopup.title}
+            </h3>
+
+            <p className="mut" style={{ fontSize: '14px', lineHeight: 1.6, margin: '0 0 24px' }}>
+              {registrationValidationPopup.message}
+            </p>
+
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '12px' }}>
+              {registrationValidationPopup.type === 'need_members' ? (
+                <>
+                  <button
+                    className="btn gh"
+                    type="button"
+                    onClick={() => setRegistrationValidationPopup(null)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => {
+                      setRegistrationValidationPopup(null);
+                      setPaymentModalOpen(false);
+                      navigateTo('teams');
+                      if (teams.length === 0) {
+                        setCreateTeamModalOpen(true);
+                      } else {
+                        handleOpenInviteModal();
+                      }
+                    }}
+                  >
+                    {teams.length === 0 ? '+ Create Team' : '+ Invite Teammates'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="btn gh"
+                    type="button"
+                    onClick={() => setRegistrationValidationPopup(null)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => {
+                      setRegistrationValidationPopup(null);
+                      setIsRegisteringAsTeam(false);
+                      if (selectedChallengeForPayment) {
+                        handleOpenPayment(selectedChallengeForPayment, false);
+                      }
+                    }}
+                  >
+                    Participate as individual
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -47,13 +47,14 @@ function LoginPageInner() {
       const data = await res.json();
       if (!res.ok || !data.success) {
         setErrorMsg(data.error || 'Failed to sign in. Please verify your credentials.');
+        setLoading(false);
       } else {
-        // Direct to their own respected page automatically
-        window.location.href = data.redirectUrl || '/';
+        // Direct to their own respected page smoothly without hard page freezes
+        router.push(data.redirectUrl || '/');
+        router.refresh();
       }
     } catch {
       setErrorMsg('A network error occurred. Please try again.');
-    } finally {
       setLoading(false);
     }
   };
@@ -353,10 +354,9 @@ function LoginPageInner() {
 
       <div className="login-card">
         <div className="login-header">
-          <span className="login-badge">Portal Authentication</span>
           <h1>Sign In</h1>
           <p>
-            Enter your Email ID and Password. You will be directed to your own respected portal.
+            Enter your Email ID and Password. You will be directed to your dashboard.
           </p>
         </div>
 

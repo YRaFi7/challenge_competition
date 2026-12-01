@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 export default function JudgePortalPage() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -11,34 +13,30 @@ export default function JudgePortalPage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [evaluations, setEvaluations] = useState<any[]>([]);
+  const [judgeSearchQuery, setJudgeSearchQuery] = useState('');
+  const [judgeSearchOpen, setJudgeSearchOpen] = useState(false);
 
   // Scoring & Evaluation state
   const [selectedSubmission, setSelectedSubmission] = useState<any>(null);
-  const [directMarkOnHundred, setDirectMarkOnHundred] = useState<number>(85);
+  const [directMarkOnHundred, setDirectMarkOnHundred] = useState<number>(0);
   const [scores, setScores] = useState<{ [key: string]: number }>({
-    visual: 21,
-    ux: 21,
-    creativity: 17,
-    technical: 17,
-    presentation: 9,
+    visual: 0,
+    ux: 0,
+    creativity: 0,
+    technical: 0,
+    presentation: 0,
   });
 
-  const [feedback, setFeedback] = useState(
-    'A confident redesign with clear reasoning. The flow reduces effort without hiding important choices.'
-  );
-  const [strengths, setStrengths] = useState(
-    'Strong hierarchy on the payment step. Thoughtful error recovery.'
-  );
-  const [improvements, setImprovements] = useState(
-    'Empty and loading states need more attention. Add accessibility notes.'
-  );
+  const [feedback, setFeedback] = useState('');
+  const [strengths, setStrengths] = useState('');
+  const [improvements, setImprovements] = useState('');
 
   const [isEvaluationLocked, setIsEvaluationLocked] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   // Shortlisting recommendation state
   const [recommendChoice, setRecommendChoice] = useState('As finalist');
-  const [recommendNotes, setRecommendNotes] = useState('Exceptionally clear information design.');
+  const [recommendNotes, setRecommendNotes] = useState('');
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -92,10 +90,10 @@ export default function JudgePortalPage() {
       setImprovements(existingEval.improvementAreas || '');
       setIsEvaluationLocked(existingEval.status === 'SUBMITTED' && !existingEval.isReopened);
     } else {
-      handleDirectMarkChange(85);
-      setFeedback('A confident redesign with clear reasoning. The flow reduces effort without hiding important choices.');
-      setStrengths('Strong hierarchy on the payment step. Thoughtful error recovery.');
-      setImprovements('Empty and loading states need more attention. Add accessibility notes.');
+      handleDirectMarkChange(0);
+      setFeedback('');
+      setStrengths('');
+      setImprovements('');
       setIsEvaluationLocked(false);
     }
     navigateTo('submission');
@@ -1014,8 +1012,13 @@ export default function JudgePortalPage() {
             </a>
             <a
               onClick={async () => {
-                await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
-                window.location.href = '/auth/judge/login';
+                try {
+                  await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) });
+                  router.push('/');
+                  router.refresh();
+                } catch {
+                  router.push('/');
+                }
               }}
               style={{ cursor: 'pointer' }}
             >
@@ -1068,12 +1071,105 @@ export default function JudgePortalPage() {
               </b>
             </div>
 
-            <label className="srch">
+            <div className="srch" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
                 placeholder="Search assigned challenges or submissions"
                 aria-label="Search"
+                value={judgeSearchQuery}
+                onChange={(e) => {
+                  setJudgeSearchQuery(e.target.value);
+                  setJudgeSearchOpen(true);
+                }}
+                onFocus={() => setJudgeSearchOpen(true)}
               />
-            </label>
+              {judgeSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJudgeSearchQuery('');
+                    setJudgeSearchOpen(false);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--mu)',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+
+              {judgeSearchOpen && judgeSearchQuery.trim().length > 0 && (() => {
+                const q = judgeSearchQuery.trim().toLowerCase();
+                const matchedSubs = submissions.filter((s) => {
+                  const t = (s.title || '').toLowerCase();
+                  const c = (s.code || '').toLowerCase();
+                  const u = (s.user?.name || '').toLowerCase();
+                  const chal = (s.challenge?.title || s.hackathon?.title || '').toLowerCase();
+                  return t.includes(q) || c.includes(q) || u.includes(q) || chal.includes(q);
+                }).slice(0, 5);
+
+                return (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      minWidth: '300px',
+                      marginTop: '6px',
+                      background: 'var(--p2, #141c17)',
+                      border: '1px solid var(--ln, rgba(52, 245, 197, 0.25))',
+                      borderRadius: '10px',
+                      boxShadow: '0 12px 36px rgba(0,0,0,0.7)',
+                      zIndex: 2000,
+                      maxHeight: '340px',
+                      overflowY: 'auto',
+                      padding: '6px 0',
+                    }}
+                  >
+                    {matchedSubs.length === 0 ? (
+                      <div style={{ padding: '12px', textAlign: 'center', color: 'var(--mu)', fontSize: '13px' }}>
+                        No assigned submissions match &ldquo;{judgeSearchQuery}&rdquo;
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ padding: '4px 12px', fontSize: '11px', fontWeight: 700, color: '#34f5c5', textTransform: 'uppercase' }}>
+                          Assigned Submissions ({matchedSubs.length})
+                        </div>
+                        {matchedSubs.map((s) => (
+                          <div
+                            key={s.id}
+                            onClick={() => {
+                              handleSelectSubmissionToReview(s);
+                              navigateTo('submission');
+                              setJudgeSearchOpen(false);
+                            }}
+                            style={{ padding: '8px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(255,255,255,0.04)' }}
+                            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(52, 245, 197, 0.08)')}
+                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 600 }}>{s.title}</div>
+                              <div style={{ fontSize: '11px', color: 'var(--mu)' }}>
+                                #{s.code} · {s.challenge?.title || s.hackathon?.title || 'Challenge'} · {s.user?.name || 'Participant'}
+                              </div>
+                            </div>
+                            <span className="btn gh s" style={{ fontSize: '11px', padding: '2px 8px' }}>Review</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
 
             <a
               className="ib"
@@ -1537,7 +1633,15 @@ export default function JudgePortalPage() {
                     </thead>
                     <tbody>
                       {(submissions.length > 0
-                        ? submissions
+                        ? submissions.filter((s) => {
+                            if (!judgeSearchQuery.trim()) return true;
+                            const q = judgeSearchQuery.toLowerCase();
+                            const titleMatch = (s.title || '').toLowerCase().includes(q);
+                            const codeMatch = (s.code || '').toLowerCase().includes(q);
+                            const userMatch = (s.user?.name || '').toLowerCase().includes(q);
+                            const chalMatch = (s.challenge?.title || s.hackathon?.title || '').toLowerCase().includes(q);
+                            return Boolean(titleMatch || codeMatch || userMatch || chalMatch);
+                          })
                         : [
                             {
                               id: 'SUB-1024',

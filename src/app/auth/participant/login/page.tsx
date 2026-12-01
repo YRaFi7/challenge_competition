@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import ForgotPasswordModal from '@/components/auth/ForgotPasswordModal';
 
@@ -8,12 +9,15 @@ function ParticipantLoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get('redirect') || '/participant';
+  const isRegistered = searchParams.get('registered') === '1';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState(
+    isRegistered ? 'Registration successful! Please sign in with your email and password.' : ''
+  );
   const [loading, setLoading] = useState(false);
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
 
@@ -300,13 +304,13 @@ function ParticipantLoginInner() {
 
         <div className="auth-footer">
           Don’t have an account?{' '}
-          <a href={`/auth/participant/register?redirect=${encodeURIComponent(redirectTarget)}`}>
+          <Link href={`/auth/participant/register?redirect=${encodeURIComponent(redirectTarget)}`}>
             Register Now
-          </a>
+          </Link>
           <div style={{ marginTop: '10px' }}>
-            <a href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
+            <Link href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
               ← Return to Portal Selection
-            </a>
+            </Link>
           </div>
         </div>
       </div>

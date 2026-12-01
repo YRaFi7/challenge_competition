@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 function ParticipantRegisterInner() {
@@ -123,7 +124,7 @@ function ParticipantRegisterInner() {
           setGeneralError(data.error || 'Failed to create account.');
         }
       } else {
-        router.push(data.redirectUrl || redirectTarget || '/participant');
+        router.push(data.redirectUrl || '/auth/participant/login?registered=1');
       }
     } catch {
       setGeneralError('An unexpected error occurred. Please try again.');
@@ -586,13 +587,13 @@ function ParticipantRegisterInner() {
 
         <div className="auth-footer">
           Already registered?{' '}
-          <a href={`/auth/participant/login?redirect=${encodeURIComponent(redirectTarget)}`}>
-            Sign in to Participant Portal
-          </a>
+          <Link href={`/auth/participant/login?redirect=${encodeURIComponent(redirectTarget)}`}>
+            Sign in here
+          </Link>
           <div style={{ marginTop: '10px' }}>
-            <a href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
-              ← Return to Portal Selection
-            </a>
+            <Link href="/" style={{ color: '#8b9890', fontSize: '12.5px' }}>
+              ← Return to Home
+            </Link>
           </div>
         </div>
       </div>

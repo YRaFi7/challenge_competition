@@ -1,7 +1,21 @@
+
 {
   "name": "db_challenge_platform",
   "version": "1.0.0",
   "private": true,
+  "description": "",
+  "homepage": "https://github.com/YRaFi7/challenge_competition#readme",
+  "bugs": {
+    "url": "https://github.com/YRaFi7/challenge_competition/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YRaFi7/challenge_competition.git"
+  },
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -25,5 +39,8 @@
     "prisma": "^5.22.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"
+  },
+  "overrides": {
+    "watchpack": "2.6.0"
   }
 }
